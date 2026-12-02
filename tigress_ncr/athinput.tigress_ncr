@@ -91,11 +91,15 @@ neighbor_flooring = true
 fofc              = true
 fofc_shear        = false
 fofc_full         = false
-prolonged_fofc    = true
+prolonged_fofc    = false  # no FOFC on the cells next to the flagged ones
+fofc_ct_predict   = true   # FOFC tests the field of the CT update (fofc-ct-predict)
 dfloor            = 1.e-8
 pfloor            = 1.e-8
 tsqfloor          = 1.e-2
-ct_method         = uct_hlld
+ct_method         = ctc
+
+<field>
+ct_energy_flux    = true   # CT-consistent Poynting flux from the corner EMFs (ct-energy-fan)
 
 <gravity>
 grav_bc   = disk
@@ -107,6 +111,10 @@ OAorder    = 0       # 0: w/o OA, 1: w/ OA (1st), 2: w/ OA (2nd)
 qshear     = 1       # shear rate
 Omega0     = 0.028   # angular velocity of the system
 shboxcoord = 1       # 1=xy (default); 2=xz
+shear_scheme    = split   # shear-periodic boundary: remap (default) or split (split face)
+shear_split_emf = mortar  # split face: outer-face EMF from the inner face's overlap (needs
+                          # rk2/vl2 and OAorder = 0)
+shear_split_cr  = true    # split face for the CR flux too (CRMHD; needs OAorder = 0)
 
 <ray_tracing>
 ray_tracing   = true    # true or false
