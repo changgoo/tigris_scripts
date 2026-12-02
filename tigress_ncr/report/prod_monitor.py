@@ -120,9 +120,17 @@ def health(rundir):
     pat = re.compile(r"FATAL|[Ee]rror|\bnan\b|NaN|Segmentation|Abort|STALL|"
                      r"Killed|CANCELLED|oom", re.M)
     for f in sorted(glob.glob(f"{rundir}/err*.txt")) + out_files(rundir)[-1:]:
-        for line in tail_text(f).splitlines():
-            if pat.search(line) and "DEBUG" not in line:
-                issues.append(f"{os.path.basename(f)}: {line.strip()[:200]}")
+        text = tail_text(f)
+        # the walltime stop (Athena exit code 3) makes srun report every node's tasks
+        # and cancel the step: that is the normal end of a segment
+        walltime = "Exited with exit code 3" in text
+        for line in text.splitlines():
+            if "DEBUG" in line or not pat.search(line):
+                continue
+            if walltime and ("Exited with exit code 3" in line
+                             or "DUE TO TASK FAILURE" in line):
+                continue
+            issues.append(f"{os.path.basename(f)}: {line.strip()[:200]}")
     for d in glob.glob(f"{rundir}/stall_stacks.*"):
         issues.append(f"stall watchdog fired: {os.path.basename(d)}")
     return issues[-12:]
