@@ -1,0 +1,542 @@
+<title>CT Energy Flux in TIGRESS</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column; status strip -> headline figures -> small-multiple time series -> tables -> notes */
+:root {
+  --bg: #f7f8f9;
+  --panel: #ffffff;
+  --line: #dde1e5;
+  --grid: #eceff2;
+  --ink: #12161a;
+  --ink-2: #4a525b;
+  --ink-3: #6f7882;
+  --s1: #2a78d6;      /* v3 control (A0) */
+  --s2: #eb6834;      /* ct_energy_flux run (B) */
+  --good: #0f7a3c;
+  --good-bg: #e3f3e8;
+  --warn: #8a5a00;
+  --warn-bg: #fbf0d9;
+  --font-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15181b; --panel: #1c2024; --line: #2f353b; --grid: #262b30;
+    --ink: #eef1f3; --ink-2: #bcc3ca; --ink-3: #8d969f;
+    --s1: #3987e5; --s2: #d95926;
+    --good: #6fd39a; --good-bg: #183324; --warn: #f0c063; --warn-bg: #3a2e14;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15181b; --panel: #1c2024; --line: #2f353b; --grid: #262b30;
+  --ink: #eef1f3; --ink-2: #bcc3ca; --ink-3: #8d969f;
+  --s1: #3987e5; --s2: #d95926;
+  --good: #6fd39a; --good-bg: #183324; --warn: #f0c063; --warn-bg: #3a2e14;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 980px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 56px; display: grid; gap: 32px; }
+h1, h2 { font-family: var(--font-display); font-weight: 600; text-wrap: balance; margin: 0; letter-spacing: 0.005em; }
+h1 { font-size: 1.9rem; line-height: 1.15; }
+h2 { font-size: 1.25rem; }
+p { margin: 0; max-width: 68ch; }
+code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+.eyebrow { font-family: var(--font-mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+.muted { color: var(--ink-2); }
+section { display: grid; gap: 14px; min-width: 0; }
+
+header.top { display: grid; gap: 10px; }
+.status { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; font-size: 0.9rem; color: var(--ink-2); }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-weight: 600; font-size: 0.82rem; background: var(--good-bg); color: var(--good); }
+.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pill.done { background: var(--grid); color: var(--ink-2); }
+.progress { height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; max-width: 520px; }
+.progress > span { display: block; height: 100%; background: var(--s2); border-radius: 4px; }
+.progress-label { font-size: 0.85rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+.figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 760px) { .figs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.fig { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: grid; gap: 4px; align-content: start; }
+.fig .k { font-size: 0.82rem; color: var(--ink-2); }
+.fig .v { font-family: var(--font-display); font-size: 1.9rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.fig .s { font-size: 0.8rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+.legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 0.86rem; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend i { width: 16px; height: 2px; border-radius: 1px; display: inline-block; }
+.charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 860px) { .charts { grid-template-columns: minmax(0, 1fr); } }
+.chart { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 12px 6px; min-width: 0; position: relative; }
+.chart h3 { margin: 0 0 2px; font-size: 0.9rem; font-weight: 600; }
+.chart .u { font-size: 0.76rem; color: var(--ink-3); }
+.chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.chart text { fill: var(--ink-3); font-family: var(--font-mono); font-size: 10px; }
+.tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 0.78rem; line-height: 1.4; box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); white-space: nowrap; font-variant-numeric: tabular-nums; z-index: 2; }
+.tip b { font-weight: 600; }
+.tip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+
+.tablebox { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px 12px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+thead th { font-weight: 600; color: var(--ink-2); font-size: 0.78rem; border-bottom: 1px solid var(--line); }
+tr.grp td { font-size: 0.8rem; font-weight: 600; color: var(--ink-3); padding-top: 14px; }
+td.d-good { color: var(--good); font-weight: 600; }
+td.d-bad { color: var(--warn); font-weight: 600; }
+td .n { color: var(--ink-3); font-size: 0.78rem; }
+
+.cols { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 860px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.note { border-left: 3px solid var(--line); padding: 2px 0 2px 14px; display: grid; gap: 8px; color: var(--ink-2); font-size: 0.92rem; }
+ul.plain { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; max-width: 72ch; }
+pre { margin: 0; font-family: var(--font-mono); font-size: 0.74rem; line-height: 1.45; padding: 12px; overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--ink-2); }
+figure.shot { margin: 0; display: grid; gap: 6px; }
+figure.shot img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+figure.shot figcaption { font-size: 0.82rem; color: var(--ink-3); max-width: 80ch; }
+footer { font-size: 0.8rem; color: var(--ink-3); display: grid; gap: 4px; }
+a { color: var(--s1); }
+:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="eyebrow">TIGRESS-NCR CRMHD 8 pc · restart test of face-energy-shear</div>
+    <h1>CT-consistent energy flux, restart from v3 at t = 250</h1>
+    <p class="muted">One 24 h segment of <code>crmhd-ncr-8pc-v3-ctE</code> (<code>face-energy-shear</code> @ 419126f, <code>ct_energy_flux = true</code>, <code>ct_energy_diag = true</code>) compared with the v3 production run over the same simulated time. Both start from the same checkpoint, <code>TIGRESS_NCR.00005.rst</code>.</p>
+    <div class="status" id="status"></div>
+    <div class="progress" aria-hidden="true"><span id="bar"></span></div>
+    <div class="progress-label" id="barlabel"></div>
+    <div class="note" style="margin-top:6px">
+      <p><b>Outcome (2026-11-10).</b> The run was stopped after about 1.1 Myr: that was enough to answer the test. The flux works where it owns the face: the CT mismatch term is zero and the inner shear-boundary column is almost cleared of floored, very-low-β cells. The outer shear-boundary column is not: it keeps receiving the inner side's correction, and it now holds most of the remaining sub-floor events. These thin (n<sub>H</sub> ~ 10⁻³ cm⁻³), magnetically dominated cells are the ones that end up floored, so the inner/outer mismatch on the split shear face is the next thing to correct.</p>
+      <p><b>Update (2026-11-11): fixed with <code>ct_energy_shear_match = true</code> (run own, ef0e298).</b> It replaces the outer side's S<sup>CT</sup> and also corrects the work of the Maxwell-stress mismatch. With it, the outer column's cells with β &lt; 0.01 drop from 469 in v3 to 41, and the pressure floor fires 84% less often than in v3. The price is a non-conserved dE-shear of about 10⁻⁴ of the thermal energy per unit time. See <a href="#ownsec">the shear-variant section</a>.</p>
+    </div>
+  </header>
+
+  <section>
+    <h2>Change against v3 over the common window</h2>
+    <div class="figs" id="figs"></div>
+    <p class="muted" id="figsnote"></p>
+  </section>
+
+  <section>
+    <h2>Fix-up rates in time</h2>
+    <div class="legend">
+      <span><i style="background:var(--s1)"></i>v3 (A0, production executable)</span>
+      <span><i style="background:var(--s2)"></i>ctE (B, flux on)</span>
+    </div>
+    <div class="charts" id="charts"></div>
+    <p class="muted">Sums over 0.1 code-time bins of the history counters, per Myr. Hover for values.</p>
+  </section>
+
+  <section>
+    <h2>History totals</h2>
+    <div class="tablebox"><table id="tbl"></table></div>
+    <p class="muted">Counters and numerical additions are summed over the window; state quantities are values at its end or means over it. Energies in code units (m<sub>H</sub> pc³ (km/s)²).</p>
+  </section>
+
+  <section>
+    <h2>Budget event log (run B)</h2>
+    <div class="cols">
+      <div style="display:grid; gap:12px; min-width:0">
+        <div class="tablebox"><table id="evtbl"></table></div>
+        <div class="chart" id="hist"></div>
+      </div>
+      <div class="note" id="evnote"></div>
+    </div>
+    <details>
+      <summary class="muted" style="cursor:pointer">Raw output of <code>ct_energy_events.py --by-stage</code></summary>
+      <pre id="evraw"></pre>
+    </details>
+  </section>
+
+  <section id="lbsec" hidden>
+    <h2 id="lbtitle">Low-β gas in the full snapshot</h2>
+    <p class="muted" id="lbintro"></p>
+    <div class="tablebox"><table id="lbtbl"></table></div>
+    <div class="note" id="lbnote"></div>
+    <figure class="shot"><img src="lb/dense_slice.png" alt="x-y slices of nH, beta, P/k and T for v3 and ctE through the dense low-beta clumps, with log ratios"><figcaption>Dense, low-β clumps (n<sub>H</sub> &gt; 1 cm⁻³, β &lt; 0.1; black contours) in an x–y slice at the height that holds most of them. Bottom row: log<sub>10</sub>(ctE / v3).</figcaption></figure>
+    <figure class="shot"><img src="lb/vlow_xfaces.png" alt="y-z maps of beta and T in the inner and outer shear-boundary columns for v3 and ctE"><figcaption>The two shear-periodic boundary columns (inner x = −508 pc, outer x = +508 pc), β and T. Red specks in the β maps are cells with β ≲ 10⁻³.</figcaption></figure>
+    <figure class="shot"><img src="lb/vlow_hist.png" alt="nH-beta occupancy of both runs and P/k and T distributions of cells with beta below 0.01"><figcaption>Left: cells in the n<sub>H</sub>–β plane. Right: P/k and T of the cells with β &lt; 0.01.</figcaption></figure>
+  </section>
+
+  <section id="ownsec">
+    <h2>Outer shear column: <code>ct_energy_shear_match</code> (t = 250 → 251)</h2>
+    <p class="muted">Every run restarts from the v3 checkpoint at t = 250 with the flux and budget log on, and is compared at its t = 251 snapshot. History sums are over t ∈ (250, 251].</p>
+    <ul class="plain muted">
+      <li><b>owner</b>: run B above, at 419126f. The inner side owns the face; now <code>ct_energy_shear_match = false</code>.</li>
+      <li><b>own_S</b>: 7353d01. The outer side applies its own S<sup>CT</sup>. This intermediate version is not an option on the branch.</li>
+      <li><b>own</b>: ef0e298, now <code>ct_energy_shear_match = true</code> (the default). The outer side applies its own S<sup>CT</sup> and also adds the work v·(T<sub>pieces</sub> − T<sub>own</sub>) of the Maxwell-stress mismatch, <code>crmhd-ncr-8pc-v3-ctE3</code>, job 3001885, 1 h 11 min.</li>
+    </ul>
+    <p class="muted">In both own variants, <code>dE-shear</code> is the energy that is not conserved.</p>
+    <div class="tablebox"><table>
+      <thead><tr><th></th><th>v3</th><th>owner</th><th>own_S</th><th>own</th></tr></thead>
+      <tbody>
+        <tr class="grp"><td colspan="5">Cells with β &lt; 0.01 at t = 251</td></tr>
+        <tr><td>inner column</td><td>335</td><td class="d-good">10</td><td class="d-good">12</td><td class="d-good">3</td></tr>
+        <tr><td>outer column</td><td>469</td><td class="d-bad">569</td><td class="d-bad">613</td><td class="d-good">41</td></tr>
+        <tr><td>elsewhere</td><td>177</td><td class="d-good">57</td><td class="d-good">54</td><td class="d-good">61</td></tr>
+        <tr><td>β &lt; 10⁻³: inner / outer / elsewhere</td><td>108 / 144 / 38</td><td>1 / 206 / 22</td><td>1 / 210 / 25</td><td>0 / 16 / 28</td></tr>
+        <tr><td>dense low-β (n<sub>H</sub> &gt; 1, β &lt; 0.1)</td><td>270</td><td>273</td><td>272</td><td>273</td></tr>
+        <tr class="grp"><td colspan="5">Budget events, t ≤ 251 (inner / outer / interior)</td></tr>
+        <tr><td>events</td><td>n/a</td><td>0 / 90 / 21</td><td>0 / 92 / 21</td><td class="d-good">0 / 1 / 21</td></tr>
+        <tr><td>largest |mis|</td><td>n/a</td><td>0</td><td>0</td><td>0</td></tr>
+        <tr class="grp"><td colspan="5">History sums over (250, 251]</td></tr>
+        <tr><td>nbad_p</td><td>1.434 × 10⁷</td><td class="d-good">1.166 × 10⁷ <span class="n">−18.7%</span></td><td class="d-good">1.255 × 10⁷ <span class="n">−12.5%</span></td><td class="d-good">2.28 × 10⁶ <span class="n">−84.1%</span></td></tr>
+        <tr><td>nfofc</td><td>40 748</td><td>35 770 <span class="n">−12.2%</span></td><td>36 601 <span class="n">−10.2%</span></td><td class="d-good">25 151 <span class="n">−38.3%</span></td></tr>
+        <tr><td>nbad_ec</td><td>3 375</td><td>3 593</td><td>3 307</td><td>3 392</td></tr>
+        <tr><td>de_floor</td><td>−3.082 × 10⁷</td><td>−3.078 × 10⁷</td><td>−3.127 × 10⁷</td><td>−3.308 × 10⁷</td></tr>
+        <tr><td>e_floor_eos</td><td>3.851 × 10⁷</td><td>3.840 × 10⁷</td><td>3.839 × 10⁷</td><td>3.665 × 10⁷</td></tr>
+        <tr><td>dE-shear</td><td>n/a</td><td>n/a</td><td>+1.42 × 10⁵</td><td>+1.41 × 10⁷</td></tr>
+        <tr><td>Δ tot-E</td><td>3.618 × 10⁹</td><td>3.625 × 10⁹</td><td>3.619 × 10⁹</td><td>3.622 × 10⁹</td></tr>
+      </tbody>
+    </table></div>
+    <div class="note">
+      <p><b>The work term clears the outer column.</b> With own, the outer column has 41 cells with β &lt; 0.01, down from 469 in v3 and about 600 with owner and own_S. The cells with β &lt; 10⁻³ there drop from 144 to 16. Only one of the 22 logged sub-floor events is in a boundary column. The remaining 21 are in the interior, as in every flux run. The pressure floor fires 84% less often than in v3, and FOFC 38% less. Dense low-β gas is the same in all runs.</p>
+      <p><b>Why own_S failed.</b> In the owner and own_S runs, the outer-column events were dominated by the hydrodynamic term, and the S<sup>CT</sup> term was only about 4% of the loss. That fits ef0e298's diagnosis: the outer side's momentum flux carries the pieces' Maxwell stress, but its CT update matches the stress of its own Riemann solve. The shear flow then turns the −B<sub>x</sub>B<sub>y</sub> difference into a steady drain on the outer cells' internal energy.</p>
+      <p><b>Cost: the energy own adds.</b> dE-shear = +1.41 × 10⁷ over the interval, 100× more than own_S. That is:</p>
+      <ul class="plain">
+        <li>1.1 × 10⁻⁴ of the domain's thermal energy (1.31 × 10¹¹ at t = 251);</li>
+        <li>0.4% of the change in tot-E;</li>
+        <li>about 1.6% of the thermal energy in the outer column itself (9.0 × 10⁸);</li>
+        <li>in size, 43% of |de_floor|.</li>
+      </ul>
+      <p>Per unit time, it is energy injected into a single x column, so it should be watched over a longer run.</p>
+    </div>
+    <figure class="shot"><img src="own/own_yz_00251.png" alt="y-z maps of beta and T in the inner and outer shear-boundary columns for v3, owner, own_S and own at t = 251"><figcaption>Shear-periodic boundary columns at t = 251: inner (x = −508 pc) and outer (x = +508 pc). β on the left, T on the right. Each group of four panels shows v3, owner, own_S and own. The red β specks in the outer column, present in v3, owner and own_S, are gone with own.</figcaption></figure>
+  </section>
+
+  <section id="uvrsec">
+    <h2>Without the flux: <code>uct-vrecon</code> + <code>vectorize-riemann</code> (t = 250 → 251)</h2>
+    <p class="muted"><code>crmhd-ncr-8pc-v3-uvr</code> (job 3010790, 1 h 07 min) restarts the same v3 checkpoint with branch <code>test-uct-vrecon-vriemann</code> (a3959db). That branch is <code>tigris-master</code> (afd9894) with <code>uct-vrecon</code> and <code>vectorize-riemann</code> merged in. It has no <code>ct_energy_flux</code>. <code>uct-vrecon</code> changes how the UCT corner EMF reconstructs velocities, and it applies here because v3 uses <code>ct_method = uct_hlld</code>. <code>vectorize-riemann</code> changes gcc builds only, at round-off level, so it has no effect on this icpx build. The run keeps <code>shear_scheme = split</code>. Columns: v3 = production; ctE3 = flux with <code>ct_energy_shear_match = true</code> (run own at ef0e298, previous section); uvr = this run.</p>
+    <div class="tablebox"><table>
+      <thead><tr><th></th><th>v3</th><th>ctE3 (flux, own)</th><th>uvr (no flux)</th></tr></thead>
+      <tbody>
+        <tr class="grp"><td colspan="4">Cells with β &lt; 0.01 at t = 251</td></tr>
+        <tr><td>inner column</td><td>335</td><td class="d-good">3</td><td>308</td></tr>
+        <tr><td>outer column</td><td>469</td><td class="d-good">41</td><td>451</td></tr>
+        <tr><td>elsewhere</td><td>177</td><td class="d-good">61</td><td class="d-good">92</td></tr>
+        <tr><td>β &lt; 10⁻³: inner / outer / elsewhere</td><td>108 / 144 / 38</td><td>0 / 16 / 28</td><td>107 / 137 / 11</td></tr>
+        <tr><td>dense low-β (n<sub>H</sub> &gt; 1, β &lt; 0.1)</td><td>270</td><td>273</td><td>254</td></tr>
+        <tr class="grp"><td colspan="4">History sums over (250, 251]</td></tr>
+        <tr><td>nbad_p</td><td>1.434 × 10⁷</td><td class="d-good">2.28 × 10⁶ <span class="n">−84.1%</span></td><td>1.426 × 10⁷ <span class="n">−0.6%</span></td></tr>
+        <tr><td>nfofc</td><td>40 748</td><td class="d-good">25 151 <span class="n">−38.3%</span></td><td>39 701 <span class="n">−2.6%</span></td></tr>
+        <tr><td>nbad_ec</td><td>3 375</td><td>3 392</td><td>3 579</td></tr>
+        <tr><td>de_floor</td><td>−3.082 × 10⁷</td><td>−3.308 × 10⁷</td><td>−3.013 × 10⁷</td></tr>
+        <tr><td>e_floor_eos</td><td>3.851 × 10⁷</td><td>3.665 × 10⁷</td><td>3.956 × 10⁷</td></tr>
+        <tr><td>dE-shear</td><td>n/a</td><td>+1.41 × 10⁷</td><td>n/a</td></tr>
+        <tr><td>Δ tot-E</td><td>3.618 × 10⁹</td><td>3.622 × 10⁹</td><td>3.676 × 10⁹</td></tr>
+        <tr><td>|log<sub>10</sub> P/P<sub>v3</sub>| &gt; 0.3: boundary columns · elsewhere</td><td>n/a</td><td>1.55% · 0.019%</td><td>0.49% · 0.013%</td></tr>
+      </tbody>
+    </table></div>
+    <div class="note">
+      <p><b>The velocity reconstruction acts on interior cells, not on the shear columns or the floor counters.</b> uvr halves the interior cells with β &lt; 0.01 (177 → 92) and cuts interior cells with β &lt; 10⁻³ from 38 to 11. It leaves both boundary columns where v3 had them (inner 308, outer 451) and barely changes nbad_p (−0.6%) or FOFC (−2.6%). In a CRMHD restart at 8 pc, the pressure floor is hit mostly on the shear faces and by the CT energy mismatch, and the UCT corner velocities do not reach either. The flux with own removes both.</p>
+      <p><b>Consistency.</b> Away from the boundary columns, uvr's pressure differs from v3 about as much as ctE3's does (0.013% vs 0.019% of cells beyond 0.3 dex), which is the size of the one-unit chaotic divergence. Dense low-β gas is within 6% of v3. The two branches change different things: the flux acts on the shear faces and the CT energy, uct-vrecon on interior cells. They should combine; a run with the flux and uct-vrecon together would check this.</p>
+      <p><b>Speed</b> (out.r0.txt, zone-cycles per CPU second): uvr 2.65 × 10⁷, ctE3 2.77 × 10⁷. The runs were on different nodes and ctE3 had the budget diagnostics on, so this is not a timing comparison.</p>
+    </div>
+    <figure class="shot"><img src="own/uvr_yz_00251.png" alt="y-z maps of beta and T in the inner and outer shear-boundary columns for v3, ctE3 and uvr at t = 251"><figcaption>Shear-periodic boundary columns at t = 251 (inner x = −508 pc, outer x = +508 pc). β on the left, T on the right; each group of three panels is v3, ctE3, uvr. Red β specks (β ≲ 10⁻³) stay in both columns with uvr, as in v3. They are gone in ctE3.</figcaption></figure>
+  </section>
+
+  <section id="ctcsec">
+    <h2>Corner EMF method, with and without the flux (t = 250 → 251)</h2>
+    <p class="muted">Four more restarts from the same v3 checkpoint, all with <code>shear_scheme = split</code>, compared with v3, uvr and ctE3 at t = 251:</p>
+    <ul class="plain muted">
+      <li><b>ufv</b>: branch <code>uct-face-velocity</code> (30f230d), which builds on uct-vrecon and switches the UCT corner EMF to the upwind transverse velocities stored on the faces (Mignone &amp; Del Zanna 2021, Eq. 29). No flux. Job 3013145, 1 h 07 min.</li>
+      <li><b>ctc</b>: <code>ct_method = ctc</code> instead of v3's <code>uct_hlld</code>, same executable as ufv, whose ctc code is that of <code>tigris-master</code>. No flux. Job 3013147, 1 h 05 min.</li>
+      <li><b>ctEufv</b>: local branch <code>test-ctE-ufv</code> (fb0add8) = <code>face-energy-shear</code> (7f314ba) merged with <code>uct-face-velocity</code>, with <code>ct_energy_flux = true</code> and <code>ct_energy_shear_match = true</code>. Job 3013146, 1 h 11 min.</li>
+      <li><b>ctEctc</b>: the same executable and flux settings with <code>ct_method = ctc</code>. Job 3013148, 1 h 12 min.</li>
+    </ul>
+    <div class="tablebox"><table>
+      <thead>
+        <tr><th></th><th colspan="4" style="text-align:center">no flux</th><th colspan="3" style="text-align:center">flux, <code>ct_energy_shear_match = true</code></th></tr>
+        <tr><th></th><th>v3<br><span class="n">uct_hlld</span></th><th>uvr<br><span class="n">uct-vrecon</span></th><th>ufv<br><span class="n">face velocity</span></th><th>ctc</th><th>ctE3<br><span class="n">uct_hlld</span></th><th>ctEufv<br><span class="n">face velocity</span></th><th>ctEctc<br><span class="n">ctc</span></th></tr>
+      </thead>
+      <tbody>
+        <tr class="grp"><td colspan="8">Cells with β &lt; 0.01 at t = 251</td></tr>
+        <tr><td>inner column</td><td>335</td><td>308</td><td>298</td><td>312</td><td class="d-good">3</td><td class="d-good">3</td><td class="d-good">2</td></tr>
+        <tr><td>outer column</td><td>469</td><td>451</td><td>444</td><td>444</td><td class="d-good">41</td><td class="d-good">34</td><td class="d-good">35</td></tr>
+        <tr><td>elsewhere</td><td>177</td><td class="d-good">92</td><td class="d-good">34</td><td class="d-good">33</td><td class="d-good">61</td><td class="d-good">46</td><td class="d-good">45</td></tr>
+        <tr><td>β &lt; 10⁻³: inner / outer / elsewhere</td><td>108 / 144 / 38</td><td>107 / 137 / 11</td><td>101 / 142 / 0</td><td>102 / 138 / 1</td><td>0 / 16 / 28</td><td>0 / 9 / 16</td><td>1 / 13 / 18</td></tr>
+        <tr><td>dense low-β (n<sub>H</sub> &gt; 1, β &lt; 0.1)</td><td>270</td><td>254</td><td>243</td><td>247</td><td>273</td><td>255</td><td>256</td></tr>
+        <tr class="grp"><td colspan="8">Budget events, t ≤ 251 (inner / outer / interior)</td></tr>
+        <tr><td>events</td><td>n/a</td><td>n/a</td><td>n/a</td><td>n/a</td><td>0 / 1 / 21</td><td>0 / 1 / 24</td><td>0 / 1 / 20</td></tr>
+        <tr class="grp"><td colspan="8">History sums over (250, 251]</td></tr>
+        <tr><td>nbad_p</td><td>1.434 × 10⁷</td><td>−0.6%</td><td>−3.9%</td><td>−2.0%</td><td class="d-good">−84.1%</td><td class="d-good">−84.8%</td><td class="d-good">−84.2%</td></tr>
+        <tr><td>nfofc</td><td>40 748</td><td>−2.6%</td><td class="d-good">−12.3%</td><td class="d-good">−19.8%</td><td class="d-good">−38.3%</td><td class="d-good">−42.4%</td><td class="d-good">−38.3%</td></tr>
+        <tr><td>nbad_ec</td><td>3 375</td><td>+6.0%</td><td>+0.8%</td><td>+0.7%</td><td>+0.5%</td><td>+3.4%</td><td>+4.9%</td></tr>
+        <tr><td>de_floor</td><td>−3.08 × 10⁷</td><td>−3.01 × 10⁷</td><td>−3.14 × 10⁷</td><td>−3.38 × 10⁷</td><td>−3.31 × 10⁷</td><td>−3.33 × 10⁷</td><td>−3.42 × 10⁷</td></tr>
+        <tr><td>e_floor_eos</td><td>3.85 × 10⁷</td><td>3.96 × 10⁷</td><td>3.95 × 10⁷</td><td>3.82 × 10⁷</td><td>3.67 × 10⁷</td><td>3.83 × 10⁷</td><td>3.67 × 10⁷</td></tr>
+        <tr><td>dE-shear</td><td>n/a</td><td>n/a</td><td>n/a</td><td>n/a</td><td>+1.41 × 10⁷</td><td>+1.29 × 10⁷</td><td>+1.36 × 10⁷</td></tr>
+        <tr><td>Δ tot-E</td><td>3.618 × 10⁹</td><td>3.676 × 10⁹</td><td>3.432 × 10⁹</td><td>3.462 × 10⁹</td><td>3.622 × 10⁹</td><td>3.438 × 10⁹</td><td>3.458 × 10⁹</td></tr>
+        <tr><td>|log<sub>10</sub> P/P<sub>v3</sub>| &gt; 0.3: boundary columns · elsewhere</td><td>n/a</td><td>0.49% · 0.013%</td><td>0.50% · 0.015%</td><td>0.55% · 0.019%</td><td>1.55% · 0.019%</td><td>1.61% · 0.026%</td><td>1.60% · 0.028%</td></tr>
+      </tbody>
+    </table></div>
+    <div class="note">
+      <p><b>No corner EMF method fixes the shear-boundary columns.</b> Without the flux, the inner and outer columns hold 298–335 and 444–469 cells with β &lt; 0.01 for every method, and nbad_p stays within 4% of v3. With the flux, all three methods give the same columns (2–3 inner, 34–41 outer) and nbad_p 84–85% below v3. The boundary error comes from the split shear face (two solves for one face, the averaged boundary EMF and the shear-velocity work), not from how the corner EMF is built.</p>
+      <p><b>In the interior, v3's UCT was the worst method.</b> Interior cells with β &lt; 0.01 go 177 (v3) → 92 (uct-vrecon) → 34 (face velocity) → 33 (plain ctc), and those with β &lt; 10⁻³ go 38 → 11 → 0 → 1. FOFC fires 12% (ufv) and 20% (ctc) less than in v3. At 8 pc in this restart, ufv and ctc are equally good in the interior.</p>
+      <p><b>The flux leaves more very-low-β interior cells than the better EMFs alone.</b> With the same corner method, the interior β &lt; 0.01 count is 46 with the flux vs 34 without (face velocity) and 45 vs 33 (ctc); for β &lt; 10⁻³ it is 16 vs 0 and 18 vs 1. In every flux run, about 20 logged sub-floor events are in the interior (only one is in a boundary column). The flux therefore wins on the columns and the floor counters but not, so far, on these interior cells. This is a single 1-unit window and the counts are small, so it should be checked over a longer run before reading much into it.</p>
+      <p><b>Total energy.</b> The four new runs gain 3.43–3.46 × 10⁹ over the interval, against 3.62–3.68 × 10⁹ for v3, ctE3 and uvr. The split does not follow the flux or the EMF method: what the four new runs share is that their executables contain <code>uct-face-velocity</code> (with the <code>uct-hlld-isothermal</code> merge), even the two ctc runs, which do not use the UCT code. I have not traced it; it may be run-to-run divergence in the feedback, but it should be checked before the new branches are compared on energetics.</p>
+    </div>
+    <figure class="shot"><img src="own/ctc_yz_00251.png" alt="y-z maps of beta (top) and T (bottom) in the inner and outer shear-boundary columns for v3, ctE3, uvr, ufv, ctEufv, ctc and ctEctc at t = 251"><figcaption>Shear-periodic boundary columns at t = 251 (inner x = −508 pc, outer x = +508 pc): β on top, T below. Each row shows the inner column for v3, ctE3, uvr, ufv, ctEufv, ctc, ctEctc, then the outer column in the same order. The red β specks (β ≲ 10⁻³) remain in both columns in every run without the flux and are gone in all three flux runs.</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>Reading these numbers</h2>
+    <ul class="plain">
+      <li><b>The control is v3, not run A.</b> The branch also contains the FOFC change <code>fofc_ct_predict</code> (FOFC tested on the state of the real CT update, corner EMFs once), so v3 → B combines it with the flux. Run A (same executable, <code>ct_energy_flux = false</code>) would separate them; it has not been run.</li>
+      <li><b>History columns.</b> Master's <code>tigress_ncr.cpp</code> does not write the four CR source-term fallback columns of v3 (<code>de_crsrc</code>, …), so those are not compared.</li>
+      <li><b>Cost.</b> From <code>loop_time.txt</code> over the same cycles. The two runs ran on different nodes and B has the budget diagnostics on (13–15% of the MHD step in the 2D tests), so the number is an upper bound for the flux alone. Timing-only runs, with the diagnostics off, are still needed.</li>
+      <li><b>Early window.</b> The runs start identical and diverge chaotically; differences of a few percent in the physical state are run-to-run variability, not an effect.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <div id="gen"></div>
+    <div>Generated by <code>tigress_ncr/report/ctE_compare.py</code> from <code>/scratch/gpfs/changgoo/tigress_ncr/crmhd-ncr-8pc-v3{,-ctE}</code>. Design note: <a href="https://claude.ai/artifact/CYTntGouQ71oJFGfLamPqU" target="_blank" rel="noopener">CT-consistent energy</a> (§11.8).</div>
+  </footer>
+</div>
+
+<script id="data" type="application/json">__DATA__</script>
+<script>
+(function () {
+  const D = JSON.parse(document.getElementById("data").textContent);
+  const R = D.runs, V = R.v3, E = R.ctE;
+  const $ = (id) => document.getElementById(id);
+  const fmt = (x, d = 3) => {
+    if (x === null || x === undefined || Number.isNaN(x)) return "–";
+    const a = Math.abs(x);
+    if (a !== 0 && (a >= 1e6 || a < 1e-2)) return x.toExponential(2).replace("e+", "e");
+    return x.toLocaleString("en-US", { maximumSignificantDigits: d + 1 });
+  };
+  const pct = (b, a) => (a === 0 ? null : (b - a) / Math.abs(a) * 100);
+  const pctS = (p) => {
+    if (p === null) return "–";
+    const t = Math.abs(p).toFixed(Math.abs(p) < 10 ? 1 : 0);
+    return (+t === 0 ? "" : p > 0 ? "+" : "−") + t + "%";
+  };
+
+  // ---- status
+  const TEND_WALL = 23.5 * 3600;
+  const sq = (D.job.squeue || "").split(" ");
+  const state = sq[0] || "FINISHED";
+  const toSec = (s) => {
+    if (!s) return null;
+    let d = 0; if (s.includes("-")) { const p = s.split("-"); d = +p[0]; s = p[1]; }
+    const p = s.split(":").map(Number); while (p.length < 3) p.unshift(0);
+    return d * 86400 + p[0] * 3600 + p[1] * 60 + p[2];
+  };
+  const el = toSec(sq[1]);
+  const t0 = D.t0, t1 = D.t1;
+  let tproj = null;
+  if (el && el > 600) tproj = t0 + (t1 - t0) * TEND_WALL / Math.max(el - 300, 1);
+  const tTarget = tproj ? Math.max(tproj, t1) : t1;
+  const running = state === "RUNNING";
+  const cyc = (D.progress.last.match(/cycle=(\d+)/) || [])[1];
+  $("status").innerHTML =
+    `<span class="pill${running ? "" : " done"}">${running ? "Running" : state === "PENDING" ? "Pending" : "Stopped"}</span>` +
+    `<span>Job ${D.job.id}</span>` +
+    (el ? `<span>elapsed ${sq[1]}, ${sq[2] || "–"} left</span>` : "") +
+    `<span class="mono">t = ${t1.toFixed(2)} · cycle ${Number(cyc).toLocaleString("en-US")}</span>`;
+  const frac = running && tproj ? (t1 - t0) / (tproj - t0) : 1;
+  $("bar").style.width = Math.min(100, frac * 100).toFixed(1) + "%";
+  $("barlabel").textContent = running && tproj
+    ? `t ${t0} → ${t1.toFixed(2)} of a projected ≈ ${tproj.toFixed(1)} at the 23.5 h stop (${((t1 - t0) * D.t_myr).toFixed(2)} Myr covered)`
+    : `t ${t0} → ${t1.toFixed(2)} (${((t1 - t0) * D.t_myr).toFixed(2)} Myr)`;
+
+  // ---- headline figures
+  const c = D.cost;
+  const figs = [
+    { k: "Pressure-floor cells, nbad_p", p: pct(E.nbad_p, V.nbad_p), s: `${fmt(E.nbad_p)} vs ${fmt(V.nbad_p)}` },
+    { k: "FOFC cells, nfofc", p: pct(E.nfofc, V.nfofc), s: `${fmt(E.nfofc)} vs ${fmt(V.nfofc)}` },
+    { k: "Energy changed by floors, de_floor", p: pct(E.de_floor, V.de_floor), s: `${fmt(E.de_floor)} vs ${fmt(V.de_floor)}` },
+    { k: "Wall time per cycle", p: pct(c.ctE_All, c.v3_All), s: `MHD integrator ${pctS(pct(c.ctE_TI, c.v3_TI))}` },
+  ];
+  $("figs").innerHTML = figs.map(f =>
+    `<div class="fig"><div class="k">${f.k}</div><div class="v">${pctS(f.p)}</div><div class="s">${f.s}</div></div>`).join("");
+  $("figsnote").textContent =
+    `Window t = ${t0}–${t1.toFixed(2)} (${V.rows} history rows each). ctE vs v3; a negative change in counters means fewer fixes.`;
+
+  // ---- charts
+  const SV = D.series.v3, SE = D.series.ctE;
+  const charts = [
+    { key: "nbad_p", title: "Pressure-floor cells", unit: "cells / Myr" },
+    { key: "nfofc", title: "FOFC cells", unit: "cells / Myr" },
+    { key: "de_floor", title: "Energy changed by floors", unit: "code energy / Myr" },
+  ];
+  const W = 300, H = 170, ml = 44, mr = 8, mt = 8, mb = 24;
+  charts.forEach(ch => {
+    const box = document.createElement("div");
+    box.className = "chart";
+    box.innerHTML = `<h3>${ch.title}</h3><div class="u">${ch.unit} · <span class="mono">${ch.key}</span></div>`;
+    const x = SV.x.slice(0, Math.min(SV.x.length, SE.x.length));
+    const a = SV[ch.key].slice(0, x.length), b = SE[ch.key].slice(0, x.length);
+    const all = a.concat(b).filter(v => v !== null);
+    let lo = Math.min(0, ...all), hi = Math.max(0, ...all);
+    if (hi === lo) hi = lo + 1;
+    const pad = (hi - lo) * 0.08; if (hi > 0) hi += pad; if (lo < 0) lo -= pad;
+    const xs = (i) => ml + (x.length > 1 ? i / (x.length - 1) : 0.5) * (W - ml - mr);
+    const ys = (v) => mt + (hi - v) / (hi - lo) * (H - mt - mb);
+    const ticks = [];
+    const step = (() => { const r = (hi - lo) / 4, m = Math.pow(10, Math.floor(Math.log10(r))); const n = r / m; return (n < 1.5 ? 1 : n < 3.5 ? 2 : n < 7.5 ? 5 : 10) * m; })();
+    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-12; v += step) ticks.push(v);
+    const tl = (v) => { const a = Math.abs(v); return a === 0 ? "0" : a >= 1e3 || a < 1e-2 ? v.toExponential(0).replace("e+", "e") : String(+v.toPrecision(3)); };
+    const path = (arr) => arr.map((v, i) => (i ? "L" : "M") + xs(i).toFixed(1) + " " + ys(v).toFixed(1)).join("");
+    const xt = [0, Math.floor((x.length - 1) / 2), x.length - 1].filter((v, i, s) => s.indexOf(v) === i);
+    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${ch.title}: v3 and ctE">`;
+    ticks.forEach(v => { svg += `<line x1="${ml}" x2="${W - mr}" y1="${ys(v)}" y2="${ys(v)}" stroke="var(--grid)" stroke-width="1"/><text x="${ml - 6}" y="${ys(v) + 3}" text-anchor="end">${tl(v)}</text>`; });
+    if (lo < 0) svg += `<line x1="${ml}" x2="${W - mr}" y1="${ys(0)}" y2="${ys(0)}" stroke="var(--ink-3)" stroke-width="1"/>`;
+    xt.forEach(i => { svg += `<text x="${xs(i)}" y="${H - 6}" text-anchor="middle">${x[i].toFixed(2)}</text>`; });
+    svg += `<path d="${path(a)}" fill="none" stroke="var(--s1)" stroke-width="2" stroke-linejoin="round"/>`;
+    svg += `<path d="${path(b)}" fill="none" stroke="var(--s2)" stroke-width="2" stroke-linejoin="round"/>`;
+    const li = x.length - 1;
+    svg += `<circle cx="${xs(li)}" cy="${ys(a[li])}" r="3.5" fill="var(--s1)" stroke="var(--panel)" stroke-width="2"/>`;
+    svg += `<circle cx="${xs(li)}" cy="${ys(b[li])}" r="3.5" fill="var(--s2)" stroke="var(--panel)" stroke-width="2"/>`;
+    svg += `<line class="xh" x1="0" x2="0" y1="${mt}" y2="${H - mb}" stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="2 3" visibility="hidden"/>`;
+    svg += `<rect x="${ml}" y="${mt}" width="${W - ml - mr}" height="${H - mt - mb}" fill="transparent" class="hit"/>`;
+    svg += `</svg>`;
+    box.insertAdjacentHTML("beforeend", svg);
+    const tip = document.createElement("div"); tip.className = "tip"; tip.hidden = true; box.appendChild(tip);
+    const s = box.querySelector("svg"), xh = s.querySelector(".xh"), hit = s.querySelector(".hit");
+    const move = (ev) => {
+      const r = s.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * W;
+      let i = Math.round((px - ml) / (W - ml - mr) * (x.length - 1)); i = Math.max(0, Math.min(x.length - 1, i));
+      xh.setAttribute("x1", xs(i)); xh.setAttribute("x2", xs(i)); xh.setAttribute("visibility", "visible");
+      tip.innerHTML = `<b>t = ${x[i].toFixed(2)}</b><br><span class="sw" style="background:var(--s1)"></span>v3 ${fmt(a[i])}<br><span class="sw" style="background:var(--s2)"></span>ctE ${fmt(b[i])} <span class="muted">(${pctS(pct(b[i], a[i]))})</span>`;
+      tip.hidden = false;
+      const br = box.getBoundingClientRect(); let left = ev.clientX - br.left + 12;
+      if (left + 170 > br.width) left = ev.clientX - br.left - 175;
+      tip.style.left = Math.max(4, left) + "px"; tip.style.top = (ev.clientY - br.top - 10) + "px";
+    };
+    hit.addEventListener("pointermove", move);
+    hit.addEventListener("pointerleave", () => { tip.hidden = true; xh.setAttribute("visibility", "hidden"); });
+    $("charts").appendChild(box);
+  });
+
+  // ---- totals table
+  const sum3 = (r, p, w) => r[`1-${p}_${w}`] + r[`2-${p}_${w}`] + r[`3-${p}_${w}`];
+  const rows = [
+    ["Fix-up counters (cells, summed)"],
+    ["nbad_p", "Pressure floor", V.nbad_p, E.nbad_p, -1],
+    ["nbad_d", "Density ceiling", V.nbad_d, E.nbad_d, -1],
+    ["nfofc", "FOFC", V.nfofc, E.nfofc, -1],
+    ["nbad_ec", "CR energy floor", V.nbad_ec, E.nbad_ec, -1],
+    ["nfofc_ec", "CR FOFC", V.nfofc_ec, E.nfofc_ec, -1],
+    ["Numerical additions (summed)"],
+    ["de_floor", "Total energy, floors", V.de_floor, E.de_floor, 0],
+    ["dm_floor", "Mass, floors", V.dm_floor, E.dm_floor, 0],
+    ["de_ceil", "Total energy, ceiling", V.de_ceil, E.de_ceil, 0],
+    ["dec0_floor", "CR energy, floors", V.dec0_floor, E.dec0_floor, 0],
+    ["e_floor_eos", "Cooling temperature floor", V.e_floor_eos, E.e_floor_eos, 0],
+    ["mass_added", "Mass, velocity ceiling", V.mass_added, E.mass_added, 0],
+    ["e_cool", "Cooling (reference)", V.e_cool, E.e_cool, 0],
+    ["e_heat", "Heating (reference)", V.e_heat, E.e_heat, 0],
+    ["Physical state"],
+    ["tot-E", "Total energy, end", V["tot-E_end"], E["tot-E_end"], 0],
+    ["ME", "Magnetic energy (1+2+3), end", sum3(V, "ME", "end"), sum3(E, "ME", "end"), 0],
+    ["KE", "Kinetic energy (1+2+3), end", sum3(V, "KE", "end"), sum3(E, "KE", "end"), 0],
+    ["0-Ec", "CR energy, end", V["0-Ec_end"], E["0-Ec_end"], 0],
+    ["mstar", "Stellar mass, end", V.mstar_end, E.mstar_end, 0],
+    ["temp_max", "Max temperature, mean", V.temp_max_mean, E.temp_max_mean, 0],
+    ["vA_max", "Max Alfvén speed, mean", V.vA_max_mean, E.vA_max_mean, 0],
+    ["cs_max", "Max sound speed, mean", V.cs_max_mean, E.cs_max_mean, 0],
+  ];
+  let h = `<thead><tr><th>Quantity</th><th>v3</th><th>ctE</th><th>ctE vs v3</th></tr></thead><tbody>`;
+  rows.forEach(r => {
+    if (r.length === 1) { h += `<tr class="grp"><td colspan="4">${r[0]}</td></tr>`; return; }
+    const p = pct(r[3], r[2]);
+    let cls = "";
+    if (r[4] === -1 && p !== null && r[2] > 50) cls = p < -5 ? "d-good" : p > 5 ? "d-bad" : "";
+    h += `<tr><td>${r[1]} <span class="n mono">${r[0]}</span></td><td>${fmt(r[2])}</td><td>${fmt(r[3])}</td><td class="${cls}">${pctS(p)}</td></tr>`;
+  });
+  $("tbl").innerHTML = h + "</tbody>";
+
+  // ---- events
+  const ev = D.events;
+  $("evraw").textContent = D.events_txt || "no event logs yet";
+  if (ev && ev.n) {
+    const T = ev.terms, names = ["hyd", "lor", "dh", "mis", "src"];
+    const desc = { hyd: "gas dynamics", lor: "Lorentz-work mismatch", dh: "sub-cell magnetic energy", mis: "CT Poynting mismatch", src: "source terms after the flux divergence" };
+    const negsum = names.map(k => T[k].reduce((s, v) => s + Math.min(v, 0), 0));
+    const tot = negsum.reduce((s, v) => s + v, 0);
+    const worst = names.map(() => 0);
+    for (let i = 0; i < ev.n; i++) { let m = 0, w = -1; names.forEach((k, j) => { if (T[k][i] < m) { m = T[k][i]; w = j; } }); if (w >= 0) worst[w]++; }
+    const m = (D.events_txt || "").match(/\n\S*crmhd-ncr-8pc-v3-ctE\s+([\d.e+]+)\s+(\d+)/);
+    const nest = m ? +m[1] : null;
+    let t = `<thead><tr><th>Term</th><th>Share of push</th><th>Most negative in</th></tr></thead><tbody>`;
+    names.forEach((k, j) => {
+      t += `<tr><td>${desc[k]} <span class="n mono">${k}</span></td><td>${(negsum[j] / tot * 100).toFixed(1)}%</td><td>${(worst[j] / ev.n * 100).toFixed(0)}%</td></tr>`;
+    });
+    $("evtbl").innerHTML = t + "</tbody>";
+    // histogram of Mc0/e0 by decade
+    const lv = ev.Mc0_over_e0.filter(v => v > 0).map(v => Math.log10(v));
+    const b0 = Math.floor(Math.min(...lv)), b1 = Math.ceil(Math.max(...lv));
+    const nb = Math.max(1, b1 - b0), cnt = new Array(nb).fill(0);
+    lv.forEach(v => { cnt[Math.min(nb - 1, Math.floor(v - b0))]++; });
+    const W2 = 440, H2 = 150, l = 30, r = 6, tp = 8, bt = 26, cmax = Math.max(...cnt);
+    const bw = (W2 - l - r) / nb;
+    let s = `<h3>Where the logged events sit</h3><div class="u">count by decade of M<sub>c0</sub>/e<sub>0</sub> (cell-centred magnetic over internal energy, ≈ 1/β)</div><svg viewBox="0 0 ${W2} ${H2}" role="img" aria-label="histogram of Mc0/e0">`;
+    [0, cmax].forEach(v => { const y = tp + (1 - v / cmax) * (H2 - tp - bt); s += `<line x1="${l}" x2="${W2 - r}" y1="${y}" y2="${y}" stroke="var(--grid)"/><text x="${l - 5}" y="${y + 3}" text-anchor="end">${v}</text>`; });
+    cnt.forEach((v, i) => {
+      const hgt = v / cmax * (H2 - tp - bt), x0 = l + i * bw + 1, y0 = H2 - bt - hgt;
+      if (v) s += `<path d="M${x0} ${H2 - bt} V${y0 + 3} q0 -3 3 -3 H${x0 + bw - 5} q3 0 3 3 V${H2 - bt} Z" fill="var(--s2)"><title>10^${b0 + i}–10^${b0 + i + 1}: ${v} events</title></path>`;
+      if ((b0 + i) % 2 === 0) s += `<text x="${l + i * bw}" y="${H2 - 8}" text-anchor="middle">1e${b0 + i}</text>`;
+    });
+    $("hist").innerHTML = s + "</svg>";
+    const nbadp = E.nbad_p;
+    $("evnote").innerHTML =
+      `<p><b>${ev.n.toLocaleString()} records logged</b> (every 100th per MeshBlock), about <b>${nest ? fmt(nest) : "–"}</b> sub-floor events at the end of an MHD stage. Over the same window <code>nbad_p</code> counted <b>${fmt(nbadp)}</b> floored cells, so the MHD update itself accounts for roughly ${nest ? (nest / nbadp * 100).toPrecision(2) : "–"}% of them; the rest come from steps the flux does not touch, or from floors applied to cells that never go negative in the stage update.</p>` +
+      (() => {
+        const misMax = Math.max(...T.mis.map(Math.abs));
+        const jS = negsum.indexOf(Math.min(...negsum)), jC = worst.indexOf(Math.max(...worst));
+        return `<p><code>mis</code> ${misMax === 0 ? "is zero in every record, as it must be with the flux on" : "is not zero (max |mis| = " + fmt(misMax) + "), which it should be with the flux on"}. ` +
+          `By summed push, <code>${names[jS]}</code> (${desc[names[jS]]}) dominates with ${(negsum[jS] / tot * 100).toFixed(1)}%; ` +
+          `by count, <code>${names[jC]}</code> (${desc[names[jC]]}) is the most negative term in ${(worst[jC] / ev.n * 100).toFixed(0)}% of events. ` +
+          (jS !== jC ? `The two differ because a few records carry large drops. ` : "") +
+          `The Lorentz-work mismatch <code>lor</code>, which the 2D tests left as the main remainder, is most negative in ${(worst[1] / ev.n * 100).toFixed(0)}%.</p>`;
+      })() +
+      `<p>The budget closes: max |res| / Σ|terms| = ${(D.events_txt.match(/\|\s+([\d.e+-]+)\n/) || [])[1] || "–"}.</p>` +
+      `<p>The median event has M<sub>c0</sub>/e<sub>0</sub> ≈ ${fmt(ev.Mc0_over_e0.slice().sort((a, b) => a - b)[Math.floor(ev.n / 2)])}: strongly magnetized, very low-β gas.</p>`;
+  } else {
+    $("evnote").innerHTML = "<p>No event records yet.</p>";
+  }
+
+  // ---- low-beta snapshot
+  const LB = D.lowbeta;
+  if (LB && LB.dense && LB.vlow) {
+    $("lbsec").hidden = false;
+    const A = LB.dense, B = LB.vlow;
+    $("lbtitle").textContent = `Low-β gas in the t = ${Math.round(A.t)} snapshot`;
+    $("lbintro").innerHTML = `The first full output of ctE (<code>out2.${String(A.num).padStart(5, "0")}.athdf</code>, ${((A.t - D.t0) * D.t_myr).toFixed(2)} Myr after the restart) against v3's output at the same time. β = 2P/B². Two selections: the dense, low-β gas, and the very-low-β gas at any density, which is where the floor events happen.`;
+    const med = (r, k) => r[k] ? r[k][2] : null;
+    const row = (lab, a, b, f = fmt) => `<tr><td>${lab}</td><td>${f(a)}</td><td>${f(b)}</td><td>${pctS(pct(b, a))}</td></tr>`;
+    const blk = (S, title) => {
+      const v = S.runs.v3, e = S.runs.ctE;
+      return `<tr class="grp"><td colspan="4">${title}</td></tr>` +
+        row("Cells", v.dense_lowbeta, e.dense_lowbeta) +
+        row("… in the inner x boundary column", v.cols.inner, e.cols.inner) +
+        row("… in the outer x boundary column", v.cols.outer, e.cols.outer) +
+        row("… elsewhere", v.cols.interior, e.cols.interior) +
+        row("Median P/k [K cm⁻³]", med(v, "pok_pct"), med(e, "pok_pct")) +
+        row("Median T [K]", med(v, "T_pct"), med(e, "T_pct")) +
+        row("Median n<sub>H</sub> [cm⁻³]", med(v, "nH_pct"), med(e, "nH_pct")) +
+        `<tr><td>Cell by cell: log<sub>10</sub>(P<sub>ctE</sub>/P<sub>v3</sub>), 5–95%</td><td colspan="3">${S.dlog_pok.p05.toFixed(2)} to ${S.dlog_pok.p95.toFixed(2)} dex over ${S.union_cells.toLocaleString()} cells in either run's selection</td></tr>`;
+    };
+    $("lbtbl").innerHTML = `<thead><tr><th>Selection</th><th>v3</th><th>ctE</th><th>ctE vs v3</th></tr></thead><tbody>` +
+      blk(A, `Dense, low-β: n<sub>H</sub> > ${A.nmin} cm⁻³, β < ${A.betamax}`) + blk(B, `Very low β: β < ${B.betamax}, any density`) + `</tbody>`;
+    const ec = B.events_cols, vv = B.runs.v3, ee = B.runs.ctE;
+    const fr = (n, d) => (n / d * 100).toFixed(0) + "%";
+    $("lbnote").innerHTML =
+      `<p><b>Dense, low-β gas is unchanged.</b> ${A.runs.v3.dense_lowbeta} vs ${A.runs.ctE.dense_lowbeta} cells; median P/k ${fmt(med(A.runs.v3, "pok_pct"))} vs ${fmt(med(A.runs.ctE, "pok_pct"))} K cm⁻³ and T ${fmt(med(A.runs.v3, "T_pct"))} vs ${fmt(med(A.runs.ctE, "T_pct"))} K. Cell by cell the two runs agree to within ±${Math.max(Math.abs(A.dlog_pok.p05), Math.abs(A.dlog_pok.p95)).toFixed(2)} dex (5–95%), the level of chaotic divergence after ${((A.t - D.t0) * D.t_myr).toFixed(1)} Myr.</p>` +
+      `<p><b>The very-low-β gas is thin, cold and magnetically dominated</b> (median n<sub>H</sub> ≈ ${fmt(med(vv, "nH_pct"))} cm⁻³, P/k ≈ ${fmt(med(vv, "pok_pct"))} K cm⁻³), and it sits almost entirely on the shear-periodic x boundary: ${fr(vv.cols.inner + vv.cols.outer, vv.dense_lowbeta)} of these cells in v3 and ${fr(ee.cols.inner + ee.cols.outer, ee.dense_lowbeta)} in ctE are in the first or last x column.</p>` +
+      `<p><b>The flux clears the inner boundary column but not the outer one.</b> Inner column: ${vv.cols.inner} → ${ee.cols.inner} cells. Outer column: ${vv.cols.outer} → ${ee.cols.outer}. ` +
+      (ec ? `In the budget log of ctE, ${ec.outer} of ${ec.n} records (${fr(ec.outer, ec.n)}) are in the outer column and ${ec.inner} in the inner one. ` : "") +
+      `This is the limitation of the split shear face with <code>ct_energy_shear_match = false</code>: the inner side owns the face and applies its own S<sup>CT</sup>, so the outer column receives a correction that is not its own, and the budget books the difference under <code>hyd</code>, the term that leads the event count above.</p>` +
+      `<p>Away from the x faces the two runs differ by more than 0.3 dex in pressure in ${(B.dlogP_gt_0p3.interior * 100).toFixed(3)}% of cells, against ${(B.dlogP_gt_0p3.faces * 100).toFixed(2)}% in the two boundary columns.</p>`;
+  }
+
+  $("gen").textContent = `Updated ${D.generated} (local time, Princeton). ${D.cost.n} loop-timer records compared over cycles ${D.cost.cycles[0].toLocaleString("en-US")}–${D.cost.cycles[1].toLocaleString("en-US")}.`;
+})();
+</script>
