@@ -7,3 +7,5 @@ __pycache__
 *.buildinfo
 tigress_ncr/bench/logs/
 .claude/settings.local.json
+*.exe.*
+*.buildinfo.*
