@@ -1,0 +1,365 @@
+<title>LGR4 Shear-Face Stress Test</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column; status -> headline figures -> time series -> boundary columns -> event log -> snapshots -> totals */
+:root {
+  --bg: #f7f8f9; --panel: #ffffff; --line: #dde1e5; --grid: #eceff2;
+  --ink: #12161a; --ink-2: #4a525b; --ink-3: #6f7882;
+  --s1: #2a78d6;   /* A: flux off */
+  --s2: #eb6834;   /* B: flux on */
+  --good: #0f7a3c; --good-bg: #e3f3e8; --warn: #8a5a00;
+  --font-display: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15181b; --panel: #1c2024; --line: #2f353b; --grid: #262b30;
+    --ink: #eef1f3; --ink-2: #bcc3ca; --ink-3: #8d969f;
+    --s1: #3987e5; --s2: #d95926; --good: #6fd39a; --good-bg: #183324; --warn: #f0c063;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15181b; --panel: #1c2024; --line: #2f353b; --grid: #262b30;
+  --ink: #eef1f3; --ink-2: #bcc3ca; --ink-3: #8d969f;
+  --s1: #3987e5; --s2: #d95926; --good: #6fd39a; --good-bg: #183324; --warn: #f0c063;
+  color-scheme: dark;
+}
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 1040px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 56px; display: grid; gap: 32px; }
+h1, h2 { font-family: var(--font-display); font-weight: 600; text-wrap: balance; margin: 0; }
+h1 { font-size: 1.9rem; line-height: 1.15; }
+h2 { font-size: 1.25rem; }
+p { margin: 0; max-width: 70ch; }
+code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+.eyebrow { font-family: var(--font-mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+.muted { color: var(--ink-2); }
+section { display: grid; gap: 14px; min-width: 0; }
+header.top { display: grid; gap: 10px; }
+.status { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; font-size: 0.9rem; color: var(--ink-2); }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-weight: 600; font-size: 0.82rem; background: var(--good-bg); color: var(--good); }
+.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pill.done { background: var(--grid); color: var(--ink-2); }
+.bars { display: grid; gap: 6px; max-width: 560px; }
+.bar { display: grid; grid-template-columns: 22px 1fr 150px; gap: 10px; align-items: center; font-size: 0.82rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.bar .tr { height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; }
+.bar .tr span { display: block; height: 100%; border-radius: 4px; }
+.figs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 760px) { .figs { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.fig { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: grid; gap: 4px; align-content: start; }
+.fig .k { font-size: 0.82rem; color: var(--ink-2); }
+.fig .v { font-family: var(--font-display); font-size: 1.9rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.fig .s { font-size: 0.8rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 0.86rem; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend i { width: 16px; height: 2px; border-radius: 1px; display: inline-block; }
+.charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.charts.c4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 900px) { .charts, .charts.c4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .charts, .charts.c4 { grid-template-columns: minmax(0, 1fr); } }
+.chart { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 12px 6px; min-width: 0; position: relative; }
+.chart h3 { margin: 0 0 2px; font-size: 0.9rem; font-weight: 600; }
+.chart .u { font-size: 0.76rem; color: var(--ink-3); }
+.chart svg { width: 100%; height: auto; display: block; overflow: visible; }
+.chart text { fill: var(--ink-3); font-family: var(--font-mono); font-size: 10px; }
+.tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 0.78rem; line-height: 1.4; box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); white-space: nowrap; font-variant-numeric: tabular-nums; z-index: 2; }
+.tip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+.tablebox { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.86rem; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px 12px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+thead th { font-weight: 600; color: var(--ink-2); font-size: 0.78rem; border-bottom: 1px solid var(--line); }
+tr.grp td { font-size: 0.8rem; font-weight: 600; color: var(--ink-3); padding-top: 14px; }
+td.d-good { color: var(--good); font-weight: 600; }
+td.d-bad { color: var(--warn); font-weight: 600; }
+td .n { color: var(--ink-3); font-size: 0.78rem; }
+.note { border-left: 3px solid var(--line); padding: 2px 0 2px 14px; display: grid; gap: 8px; color: var(--ink-2); font-size: 0.92rem; }
+.snapbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.snapbar button { font: inherit; font-size: 0.82rem; font-variant-numeric: tabular-nums; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--ink-2); cursor: pointer; }
+.snapbar button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.snapbar button:hover { border-color: var(--ink-3); }
+figure.shot { margin: 0; display: grid; gap: 6px; }
+figure.shot img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+figure.shot figcaption { font-size: 0.82rem; color: var(--ink-3); max-width: 80ch; }
+ul.plain { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; max-width: 74ch; }
+pre { margin: 0; font-family: var(--font-mono); font-size: 0.74rem; line-height: 1.45; padding: 12px; overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; color: var(--ink-2); }
+footer { font-size: 0.8rem; color: var(--ink-3); display: grid; gap: 4px; }
+a { color: var(--s1); }
+:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div class="eyebrow" id="eyebrow">TIGRESS-NCR CRMHD · LGR4 512 × 512 × 3072 pc at 8 pc · fresh start</div>
+    <h1>Split shear face under LGR4 shear: flux off (A) vs on (B)</h1>
+    <p class="muted" id="intro">Σ<sub>gas</sub> = Σ<sub>*</sub> = 50 M<sub>⊙</sub> pc⁻², Ω = 60 km s⁻¹ kpc⁻¹ (2× R8), β₀ = 1, initial star particles for Σ<sub>SFR</sub> = 0.05, <code>shear_scheme = split</code>. Both runs use the <code>face-energy-shear</code> executable (419126f) with <code>ct_energy_diag = true</code>; only <code>ct_energy_flux</code> differs. They start from the same perturbation seed and run side by side on one node.</p>
+    <div class="status" id="status"></div>
+    <div class="bars" id="bars"></div>
+  </header>
+
+  <section>
+    <h2>B against A</h2>
+    <div class="figs" id="figs"></div>
+    <p class="muted" id="figsnote"></p>
+  </section>
+
+  <section>
+    <h2>Very-low-β cells in the shear-boundary columns</h2>
+    <div class="legend">
+      <span><i style="background:var(--s1)"></i>A, flux off</span>
+      <span><i style="background:var(--s2)"></i>B, flux on</span>
+    </div>
+    <div class="charts" id="colcharts"></div>
+    <p class="muted">Cells with β &lt; 0.01 in each full output, by x column: the inner (first) and outer (last) shear-periodic columns, and everything in between.</p>
+  </section>
+
+  <section>
+    <h2>Fix-up rates in time</h2>
+    <div class="charts c4" id="charts"></div>
+    <p class="muted">History counters summed over 0.25 code-time bins, per Myr.</p>
+  </section>
+
+  <section>
+    <h2>Budget event log</h2>
+    <div class="tablebox"><table id="evtbl"></table></div>
+    <div class="note" id="evnote"></div>
+    <details>
+      <summary class="muted" style="cursor:pointer">Raw output of <code>ct_energy_events.py A B --by-stage</code></summary>
+      <pre id="evraw"></pre>
+    </details>
+  </section>
+
+  <section>
+    <h2>Snapshots</h2>
+    <div class="snapbar" id="snapbar" role="group" aria-label="Snapshot time"></div>
+    <div class="tablebox"><table id="snaptbl"></table></div>
+    <figure class="shot"><img id="img-mid" alt="midplane slices of nH, beta, P/k and T for A and B, and log10(B/A)"><figcaption>Midplane x–y slices. Rows: A, B, log<sub>10</sub>(B / A).</figcaption></figure>
+    <figure class="shot"><img id="img-yz" alt="y-z slices of beta, P/k and T in the inner shear-boundary column, the central column and the outer shear-boundary column for A and B"><figcaption>y–z slices of β, P/k and T in three columns: the inner shear-periodic boundary column (x = −252 pc), the box centre (x = +4 pc), and the outer boundary column (x = +252 pc), A beside B. The centre column is away from both shear faces, as a reference.</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>History totals</h2>
+    <div class="tablebox"><table id="tbl"></table></div>
+    <p class="muted">Counters and numerical additions summed from t = 0 to the time both runs reached; state at that time. Energies in code units.</p>
+  </section>
+
+  <section>
+    <h2>Reading these numbers</h2>
+    <ul class="plain">
+      <li><b>Same start, then chaos.</b> The initial states agree to float32 round-off in the ray-traced radiation flux (the asynchronous ray sums are not bit-reproducible), so A and B diverge chaotically from the first steps. Differences in the turbulent state are expected; systematic differences in the fix-up counts and in the boundary columns are the signal.</li>
+      <li><b>Both runs carry the budget diagnostics</b> and the option-1 FOFC change, so the cost difference is the flux alone.</li>
+      <li id="shearnote"><b>Outer shear-face cells.</b> With the split face the inner side owns the face and applies its own S<sub>h</sub> to the pieces it sends; the outer column gets that correction, not one for its own cells (known limitation 1 of the hand-off).</li>
+    </ul>
+  </section>
+
+  <footer>
+    <div id="gen"></div>
+    <div>Generated by <code>tigress_ncr/lgr4_ab/ab_compare.py</code> from <code>/scratch/gpfs/changgoo/tigress_ncr/lgr4-8pc-ab/{A,B}</code>. Related: the <a href="https://claude.ai/artifact/J7p1BcrBZEQNNr6er6KiVS" target="_blank" rel="noopener">R8 restart test</a>.</div>
+  </footer>
+</div>
+
+<script id="data" type="application/json">__DATA__</script>
+<script>
+(function () {
+  const D = JSON.parse(document.getElementById("data").textContent);
+  const A = D.runs.A, B = D.runs.B;
+  const $ = (id) => document.getElementById(id);
+  const fmt = (x, d = 3) => {
+    if (x === null || x === undefined || Number.isNaN(x)) return "–";
+    const a = Math.abs(x);
+    if (a !== 0 && (a >= 1e6 || a < 1e-2)) return x.toExponential(2).replace("e+", "e");
+    return x.toLocaleString("en-US", { maximumSignificantDigits: d + 1 });
+  };
+  const pct = (b, a) => (a === 0 || a === null || a === undefined || b === null || b === undefined ? null : (b - a) / Math.abs(a) * 100);
+  const pctS = (p) => {
+    if (p === null) return "–";
+    const t = Math.abs(p).toFixed(Math.abs(p) < 10 ? 1 : 0);
+    return (+t === 0 ? "" : p > 0 ? "+" : "−") + t + "%";
+  };
+  const TLIM = 10;
+
+  // ---- status
+  const sq = ((D.job || {}).squeue || "").split(" ");
+  const state = sq[0] || "";
+  const running = state === "RUNNING";
+  const M = D.meta || {};
+  if (M.eyebrow) $("eyebrow").innerHTML = M.eyebrow;
+  if (M.intro) $("intro").innerHTML = M.intro;
+  if (M.shear_note) $("shearnote").innerHTML = M.shear_note;
+  $("status").innerHTML =
+    `<span class="pill${running ? "" : " done"}">${running ? "Running" : state === "PENDING" ? "Pending" : (D.t1 >= TLIM - 1e-6 ? "Finished" : "Stopped")}</span>` +
+    (D.job ? `<span>Job ${D.job.id}</span>` : "") +
+    (running ? `<span>elapsed ${sq[1]}, ${sq[2]} left</span>` : "") +
+    `<span class="mono">compared to t = ${D.t1.toFixed(2)} of ${TLIM}</span>`;
+  $("bars").innerHTML = ["A", "B"].map(r => {
+    const t = D.runs[r].t_last, c = (D.runs[r].last_cycle || "").match(/cycle=(\d+)/);
+    return `<div class="bar"><b style="color:var(--${r === "A" ? "s1" : "s2"})">${r}</b><div class="tr"><span style="width:${Math.min(100, t / TLIM * 100).toFixed(1)}%;background:var(--${r === "A" ? "s1" : "s2"})"></span></div><span>t = ${t.toFixed(2)}${c ? " · " + Number(c[1]).toLocaleString("en-US") + " cyc" : ""}</span></div>`;
+  }).join("");
+
+  // ---- headline figures
+  const snaps = D.snaps || [];
+  const last = snaps[snaps.length - 1];
+  const sumSn = (side, r) => snaps.reduce((s, x) => s + x.runs[r].b1em2[side], 0);
+  const C = D.cost;
+  const figs = [
+    { k: "Pressure-floor cells, nbad_p", p: pct(B.nbad_p, A.nbad_p), s: `${fmt(B.nbad_p)} vs ${fmt(A.nbad_p)}` },
+    { k: "β < 0.01 cells, inner column", p: pct(sumSn("inner", "B"), sumSn("inner", "A")), s: `${sumSn("inner", "B")} vs ${sumSn("inner", "A")}, summed over ${snaps.length} outputs` },
+    { k: "β < 0.01 cells, outer column", p: pct(sumSn("outer", "B"), sumSn("outer", "A")), s: `${sumSn("outer", "B")} vs ${sumSn("outer", "A")}, summed over ${snaps.length} outputs` },
+    { k: "Wall time per cycle", p: pct(C.B.s_per_cycle, C.A.s_per_cycle), s: `${C.B.s_per_cycle.toFixed(3)} vs ${C.A.s_per_cycle.toFixed(3)} s; MHD step ${pctS(pct(C.B.ti_per_cycle, C.A.ti_per_cycle))}` },
+  ];
+  $("figs").innerHTML = figs.map(f =>
+    `<div class="fig"><div class="k">${f.k}</div><div class="v">${pctS(f.p)}</div><div class="s">${f.s}</div></div>`).join("");
+  $("figsnote").textContent = `B vs A from t = 0 to ${D.t1.toFixed(2)}. Negative means fewer in B.`;
+
+  // ---- generic line chart (two series, shared x)
+  function lineChart(host, title, unit, x, a, b, opts = {}) {
+    const W = 300, H = 170, ml = 44, mr = 8, mt = 8, mb = 24;
+    const box = document.createElement("div");
+    box.className = "chart";
+    box.innerHTML = `<h3>${title}</h3><div class="u">${unit}</div>`;
+    if (!x.length) { box.insertAdjacentHTML("beforeend", `<p class="muted" style="font-size:.82rem;padding:24px 0">No data yet.</p>`); host.appendChild(box); return; }
+    const all = a.concat(b).filter(v => v !== null);
+    let lo = Math.min(0, ...all), hi = Math.max(0, ...all);
+    if (hi === lo) hi = lo + 1;
+    const pad = (hi - lo) * 0.08; if (hi > 0) hi += pad; if (lo < 0) lo -= pad;
+    const x0 = Math.min(...x), x1 = Math.max(...x);
+    const xs = (v) => ml + (x1 > x0 ? (v - x0) / (x1 - x0) : 0.5) * (W - ml - mr);
+    const ys = (v) => mt + (hi - v) / (hi - lo) * (H - mt - mb);
+    const r = (hi - lo) / 4, m = Math.pow(10, Math.floor(Math.log10(r))), nn = r / m;
+    const step = (nn < 1.5 ? 1 : nn < 3.5 ? 2 : nn < 7.5 ? 5 : 10) * m;
+    const ticks = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-12; v += step) ticks.push(v);
+    const tl = (v) => { const q = Math.abs(v); return q === 0 ? "0" : q >= 1e4 || q < 1e-2 ? v.toExponential(0).replace("e+", "e") : String(+v.toPrecision(3)); };
+    const path = (arr) => arr.map((v, i) => v === null ? "" : (i && arr[i - 1] !== null ? "L" : "M") + xs(x[i]).toFixed(1) + " " + ys(v).toFixed(1)).join("");
+    let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${title}: A and B">`;
+    ticks.forEach(v => { s += `<line x1="${ml}" x2="${W - mr}" y1="${ys(v)}" y2="${ys(v)}" stroke="var(--grid)"/><text x="${ml - 6}" y="${ys(v) + 3}" text-anchor="end">${tl(v)}</text>`; });
+    if (lo < 0) s += `<line x1="${ml}" x2="${W - mr}" y1="${ys(0)}" y2="${ys(0)}" stroke="var(--ink-3)"/>`;
+    const xt = [x0, (x0 + x1) / 2, x1];
+    xt.forEach(v => { s += `<text x="${xs(v)}" y="${H - 6}" text-anchor="middle">${(+v.toFixed(2)).toString()}</text>`; });
+    [["s1", a], ["s2", b]].forEach(([c, arr]) => {
+      s += `<path d="${path(arr)}" fill="none" stroke="var(--${c})" stroke-width="2" stroke-linejoin="round"/>`;
+      if (opts.dots) arr.forEach((v, i) => { if (v !== null) s += `<circle cx="${xs(x[i])}" cy="${ys(v)}" r="3" fill="var(--${c})" stroke="var(--panel)" stroke-width="1.5"/>`; });
+    });
+    s += `<line class="xh" x1="0" x2="0" y1="${mt}" y2="${H - mb}" stroke="var(--ink-3)" stroke-dasharray="2 3" visibility="hidden"/>`;
+    s += `<rect x="${ml}" y="${mt}" width="${W - ml - mr}" height="${H - mt - mb}" fill="transparent" class="hit"/></svg>`;
+    box.insertAdjacentHTML("beforeend", s);
+    const tip = document.createElement("div"); tip.className = "tip"; tip.hidden = true; box.appendChild(tip);
+    const sv = box.querySelector("svg"), xh = sv.querySelector(".xh"), hit = sv.querySelector(".hit");
+    hit.addEventListener("pointermove", (ev) => {
+      const rr = sv.getBoundingClientRect(), px = (ev.clientX - rr.left) / rr.width * W;
+      let i = 0, best = 1e9; x.forEach((v, j) => { const d = Math.abs(xs(v) - px); if (d < best) { best = d; i = j; } });
+      xh.setAttribute("x1", xs(x[i])); xh.setAttribute("x2", xs(x[i])); xh.setAttribute("visibility", "visible");
+      tip.innerHTML = `<b>t = ${(+x[i].toFixed(2))}</b><br><span class="sw" style="background:var(--s1)"></span>A ${fmt(a[i])}<br><span class="sw" style="background:var(--s2)"></span>B ${fmt(b[i])}`;
+      tip.hidden = false;
+      const br = box.getBoundingClientRect(); let left = ev.clientX - br.left + 12;
+      if (left + 150 > br.width) left = ev.clientX - br.left - 155;
+      tip.style.left = Math.max(4, left) + "px"; tip.style.top = (ev.clientY - br.top - 10) + "px";
+    });
+    hit.addEventListener("pointerleave", () => { tip.hidden = true; xh.setAttribute("visibility", "hidden"); });
+    host.appendChild(box);
+  }
+
+  // boundary-column charts
+  const st = snaps.map(s => s.t);
+  [["inner", "Inner column"], ["outer", "Outer column"], ["interior", "Elsewhere"]].forEach(([k, t]) =>
+    lineChart($("colcharts"), t, "cells with β < 0.01", st, snaps.map(s => s.runs.A.b1em2[k]), snaps.map(s => s.runs.B.b1em2[k]), { dots: true }));
+  // rates
+  const SA = D.series.A, SB = D.series.B, n = Math.min(SA.x.length, SB.x.length);
+  [["nbad_p", "Pressure-floor cells", "cells / Myr"], ["nfofc", "FOFC cells", "cells / Myr"],
+   ["nbad_ec", "CR energy-floor cells", "cells / Myr"], ["de_floor", "Energy changed by floors", "code energy / Myr"]].filter(([k]) => SA[k] && SB[k]).forEach(([k, t, u]) =>
+    lineChart($("charts"), t, `${u} · <span class="mono">${k}</span>`, SA.x.slice(0, n), SA[k].slice(0, n), SB[k].slice(0, n)));
+
+  // ---- events
+  $("evraw").textContent = D.events_txt || "";
+  const E = D.events || {};
+  const terms = ["hyd", "lor", "dh", "mis", "src"];
+  const desc = { hyd: "gas dynamics", lor: "Lorentz-work mismatch", dh: "sub-cell magnetic energy", mis: "CT Poynting mismatch", src: "source terms" };
+  if (E.A || E.B) {
+    const v = (r, f) => E[r] ? f(E[r]) : "–";
+    const pc = (x) => (x * 100).toFixed(x < 0.1 ? 1 : 0) + "%";
+    let t = `<thead><tr><th></th><th>A, flux off</th><th>B, flux on</th><th>B vs A</th></tr></thead><tbody>`;
+    t += `<tr><td>Sub-floor events at the end of an MHD stage (estimated)</td><td>${v("A", e => fmt(e.est))}</td><td>${v("B", e => fmt(e.est))}</td><td>${E.A && E.B ? pctS(pct(E.B.est, E.A.est)) : "–"}</td></tr>`;
+    t += `<tr><td>Logged records (every 10th per MeshBlock)</td><td>${v("A", e => e.n.toLocaleString())}</td><td>${v("B", e => e.n.toLocaleString())}</td><td></td></tr>`;
+    t += `<tr class="grp"><td colspan="4">Where the logged events are</td></tr>`;
+    ["inner", "outer", "interior"].forEach(c => {
+      t += `<tr><td>${c === "interior" ? "Elsewhere" : c[0].toUpperCase() + c.slice(1) + " boundary column"}</td><td>${v("A", e => `${e.cols[c].toLocaleString()} <span class="n">${pc(e.cols[c] / e.n)}</span>`)}</td><td>${v("B", e => `${e.cols[c].toLocaleString()} <span class="n">${pc(e.cols[c] / e.n)}</span>`)}</td><td>${E.A && E.B ? pctS(pct(E.B.cols[c] / E.B.n * E.B.est, E.A.cols[c] / E.A.n * E.A.est)) : ""}</td></tr>`;
+    });
+    t += `<tr class="grp"><td colspan="4">Share of the push below the floor · most negative term</td></tr>`;
+    terms.forEach(k => {
+      t += `<tr><td>${desc[k]} <span class="n mono">${k}</span></td><td>${v("A", e => pc(e.share[k]) + " · " + pc(e.worst[k]))}</td><td>${v("B", e => pc(e.share[k]) + " · " + pc(e.worst[k]))}</td><td></td></tr>`;
+    });
+    t += `<tr><td>Closure max |res| / Σ|terms|</td><td>${v("A", e => e.res.toExponential(1))}</td><td>${v("B", e => e.res.toExponential(1))}</td><td></td></tr>`;
+    $("evtbl").innerHTML = t + "</tbody>";
+    if (E.A && E.B) {
+      const outB = E.B.cols.outer / E.B.n, inB = E.B.cols.inner / E.B.n, outA = E.A.cols.outer / E.A.n, inA = E.A.cols.inner / E.A.n;
+      $("evnote").innerHTML =
+        `<p>In A the CT Poynting mismatch <code>mis</code> carries ${pc(E.A.share.mis)} of the push; in B it is ${pc(E.B.share.mis)}. The flux changes the event count by ${pctS(pct(E.B.est, E.A.est))}.</p>` +
+        `<p>Boundary columns: in A, ${pc(inA)} of the events are in the inner column and ${pc(outA)} in the outer one; in B, ${pc(inB)} and ${pc(outB)}.</p>`;
+    }
+  } else {
+    $("evtbl").innerHTML = `<tbody><tr><td>No event records yet.</td></tr></tbody>`;
+  }
+
+  // ---- snapshots
+  const bar = $("snapbar");
+  function show(i) {
+    const s = snaps[i];
+    $("img-mid").src = `img/mid_${String(s.num).padStart(5, "0")}.png`;
+    $("img-yz").src = `img/yz_${String(s.num).padStart(5, "0")}.png`;
+    bar.querySelectorAll("button").forEach((b, j) => b.setAttribute("aria-pressed", j === i ? "true" : "false"));
+    const ra = s.runs.A, rb = s.runs.B;
+    const row = (lab, a, b, f = (x) => x.toLocaleString()) => `<tr><td>${lab}</td><td>${a === null ? "–" : f(a)}</td><td>${b === null ? "–" : f(b)}</td></tr>`;
+    $("snaptbl").innerHTML = `<thead><tr><th>t = ${s.t.toFixed(2)}</th><th>A</th><th>B</th></tr></thead><tbody>` +
+      row("β < 0.01, inner column", ra.b1em2.inner, rb.b1em2.inner) +
+      row("β < 0.01, outer column", ra.b1em2.outer, rb.b1em2.outer) +
+      row("β < 0.01, elsewhere", ra.b1em2.interior, rb.b1em2.interior) +
+      row("β < 0.001, inner / outer", `${ra.b1em3.inner} / ${ra.b1em3.outer}`, `${rb.b1em3.inner} / ${rb.b1em3.outer}`, x => x) +
+      row("n<sub>H</sub> &gt; 1, β &lt; 0.1 (dense, low-β)", ra.dense.inner + ra.dense.outer + ra.dense.interior, rb.dense.inner + rb.dense.outer + rb.dense.interior) +
+      row("Median n<sub>H</sub>, P/k, T of β < 0.01 cells", ra.b1em2_med.nH === null ? null : `${fmt(ra.b1em2_med.nH)} · ${fmt(ra.b1em2_med.pok)} · ${fmt(ra.b1em2_med.T)}`, rb.b1em2_med.nH === null ? null : `${fmt(rb.b1em2_med.nH)} · ${fmt(rb.b1em2_med.pok)} · ${fmt(rb.b1em2_med.T)}`, x => x) +
+      `<tr><td>|log<sub>10</sub> P<sub>B</sub>/P<sub>A</sub>| &gt; 0.3: boundary columns · elsewhere</td><td colspan="2">${(s.dlogP_gt_0p3.faces * 100).toFixed(2)}% · ${(s.dlogP_gt_0p3.interior * 100).toFixed(2)}%</td></tr></tbody>`;
+    try { localStorage.setItem("lgr4ab-snap", String(s.num)); } catch (e) {}
+  }
+  snaps.forEach((s, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = `t = ${Math.round(s.t)}`;
+    b.addEventListener("click", () => show(i));
+    bar.appendChild(b);
+  });
+  if (snaps.length) {
+    let i0 = snaps.length - 1;
+    try { const k = +localStorage.getItem("lgr4ab-snap"); const j = snaps.findIndex(s => s.num === k); if (j >= 0) i0 = j; } catch (e) {}
+    show(i0);
+  }
+
+  // ---- totals
+  const sum3 = (r, p) => r[`1-${p}_end`] + r[`2-${p}_end`] + r[`3-${p}_end`];
+  const rows = [
+    ["Fix-up counters (cells, summed)"],
+    ["nbad_p", "Pressure floor", A.nbad_p, B.nbad_p, -1], ["nbad_d", "Density ceiling", A.nbad_d, B.nbad_d, -1],
+    ["nfofc", "FOFC", A.nfofc, B.nfofc, -1], ["nbad_ec", "CR energy floor", A.nbad_ec, B.nbad_ec, -1],
+    ["nfofc_ec", "CR FOFC", A.nfofc_ec, B.nfofc_ec, -1],
+    ["Numerical additions (summed)"],
+    ["de_floor", "Total energy, floors", A.de_floor, B.de_floor, 0], ["dm_floor", "Mass, floors", A.dm_floor, B.dm_floor, 0],
+    ["de_ceil", "Total energy, ceiling", A.de_ceil, B.de_ceil, 0], ["dec0_floor", "CR energy, floors", A.dec0_floor, B.dec0_floor, 0],
+    ["e_floor_eos", "Cooling temperature floor", A.e_floor_eos, B.e_floor_eos, 0], ["mass_added", "Mass, velocity ceiling", A.mass_added, B.mass_added, 0],
+    ["e_cool", "Cooling (reference)", A.e_cool, B.e_cool, 0], ["e_heat", "Heating (reference)", A.e_heat, B.e_heat, 0],
+    ["Physical state"],
+    ["tot-E", "Total energy", A["tot-E_end"], B["tot-E_end"], 0], ["ME", "Magnetic energy", sum3(A, "ME"), sum3(B, "ME"), 0],
+    ["KE", "Kinetic energy", sum3(A, "KE"), sum3(B, "KE"), 0], ["0-Ec", "CR energy", A["0-Ec_end"], B["0-Ec_end"], 0],
+    ["mstar", "Stellar mass", A.mstar_end, B.mstar_end, 0],
+  ];
+  let h = `<thead><tr><th>Quantity</th><th>A, flux off</th><th>B, flux on</th><th>B vs A</th></tr></thead><tbody>`;
+  rows.forEach(r => {
+    if (r.length === 1) { h += `<tr class="grp"><td colspan="4">${r[0]}</td></tr>`; return; }
+    if (r[2] === undefined && r[3] === undefined) return;
+    const p = pct(r[3], r[2]);
+    let cls = "";
+    if (r[4] === -1 && p !== null && r[2] > 50) cls = p < -5 ? "d-good" : p > 5 ? "d-bad" : "";
+    h += `<tr><td>${r[1]} <span class="n mono">${r[0]}</span></td><td>${fmt(r[2])}</td><td>${fmt(r[3])}</td><td class="${cls}">${pctS(p)}</td></tr>`;
+  });
+  $("tbl").innerHTML = h + "</tbody>";
+  $("gen").textContent = `Updated ${D.generated} (Princeton). Timing over the first ${D.cost.cycles.toLocaleString("en-US")} cycles of both runs.`;
+})();
+</script>
