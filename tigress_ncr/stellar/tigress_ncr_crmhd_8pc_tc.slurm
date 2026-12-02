@@ -42,6 +42,12 @@
 #     TAG : suffix of the run-directory name
 #   env CC      : toolchain [default: DEFAULT_TOOLCHAIN of env.sh]
 #   env RUNBASE : parent of the run directory [default: /scratch/gpfs/$USER/tigress_ncr]
+#   env WORKTREE   : tigris worktree the exe was built from [default: ncr-cr-coupling]
+#   env EXE_SUFFIX : --exe_suffix of the build, e.g. lgr4 -> tigris_ncr_crmhd-fft-icpx-impi-lgr4.exe
+#   env STALL_MIN  : minutes without new Athena stdout before the step counts as hung; the
+#                    stack of every rank goes to stall_stacks.<jobid>/ in the run directory,
+#                    the step is killed and the job is not resubmitted [default: 30; 0 = off]
+#   env RESUBMIT   : 0 runs a single segment: no resubmission on the walltime exit [default: 1]
 
 STARTFLAG=$1
 TAG=$2
@@ -51,7 +57,8 @@ physics=crmhd
 grav=fft
 prob=tigress_ncr
 PID=TIGRESS_NCR
-SRCDIR=$HOME/tigris/.worktrees/ncr-cr-coupling  # worktree the exe was built from (10-column cooling table)
+WORKTREE=${WORKTREE:-ncr-cr-coupling}
+SRCDIR=$HOME/tigris/.worktrees/$WORKTREE  # worktree the exe was built from (10-column cooling table)
 SCRIPTDIR=$HOME/tigris_scripts/$prob         # holds athinput.$prob
 SLURMDIR=$SCRIPTDIR/stellar            # holds the exe, env.sh and this script
 SCRIPT=${prob}_${physics}_8pc_tc.slurm
@@ -61,7 +68,7 @@ CC=${CC:-$DEFAULT_TOOLCHAIN}  # a resubmitted segment keeps the CC of the first 
 load_toolchain "$CC" || exit 1
 
 # Executable (under $SLURMDIR) and input file
-EXE=tigris_ncr_${physics}-${grav}-${CC}.exe  # e.g. tigris_ncr_crmhd-fft-icpx-impi.exe
+EXE=tigris_ncr_${physics}-${grav}-${CC}${EXE_SUFFIX:+-$EXE_SUFFIX}.exe  # e.g. tigris_ncr_crmhd-fft-icpx-impi.exe
 EXEPATH=${SLURMDIR}/$EXE
 INPUT=${SCRIPTDIR}/athinput.${prob}
 
@@ -97,7 +104,7 @@ echo "INPUT  = $INPUT"
 
 if [ ! -x "$EXEPATH" ]; then
     echo "ERROR: executable not found: $EXEPATH"
-    echo "       build it with: build_tigress.sh --machine=stellar --cc=$CC --physics=$physics --worktree=ncr-cr-coupling"
+    echo "       build it with: build_tigress.sh --machine=stellar --cc=$CC --physics=$physics --worktree=$WORKTREE${EXE_SUFFIX:+ --exe_suffix=$EXE_SUFFIX}"
     exit 1
 fi
 
@@ -126,6 +133,30 @@ cp "$EXEPATH" .
 cp "$TBLDIR/$COOL_TBL" .
 cp "$TBLDIR/$POPSYNTH_TBL" .
 
+# Stall watchdog: a hung MPI step prints nothing until the walltime kills it. When the
+# Athena stdout ($2) stops growing for STALL_MIN minutes, dump the stack of every rank
+# with gstack and kill the step (srun, PID $1).
+STALL_MIN=${STALL_MIN:-30}
+watch_stall () {
+    local last=-1 idle=0 size d
+    while kill -0 "$1" 2>/dev/null; do
+        sleep 60
+        size=$(stat -c %s "$2" 2>/dev/null || echo 0)
+        if [[ $size -ne $last ]]; then last=$size; idle=0; continue; fi
+        idle=$((idle+1))
+        if (( idle >= STALL_MIN )); then
+            d=$RUNDIR/stall_stacks.$SLURM_JOB_ID
+            echo "STALL: $2 unchanged for $STALL_MIN min at $(date); stacks in $d"
+            mkdir -p "$d"
+            # --mem=0: the hung step holds all the job's memory
+            timeout 900 srun --overlap --mem=0 -N "$SLURM_JOB_NUM_NODES" --ntasks-per-node=1 bash -c \
+                "for p in \$(pgrep -u $USER -f '^\./$EXE'); do gstack \$p > $d/\$(hostname -s).\$p.txt 2>&1 & done; wait"
+            kill -TERM "$1"; sleep 60; kill -KILL "$1" 2>/dev/null
+            return
+        fi
+    done
+}
+
 RSTINPUT=$PID.final.rst
 if [[ $STARTFLAG == "-r" && ! -f "$RSTINPUT" ]]; then
     RSTINPUT=$(ls -1 $PID.[0-9]*.rst 2>/dev/null | sort | tail -1)
@@ -134,8 +165,9 @@ fi
 if [[ $STARTFLAG != "-r" ]]; then
     echo "Starting fresh"
     cp "$INPUT" .
+    OUTFILE=$RUNDIR/out.txt
     srun --cpu-bind=cores "./$EXE" -i "$(basename "$INPUT")" -t 23:30:00 $params \
-        1> "$RUNDIR/out.txt" 2> "$RUNDIR/err.txt"
+        1> "$OUTFILE" 2> "$RUNDIR/err.txt" &
 elif [ -n "$RSTINPUT" ] && [ -f "$RSTINPUT" ]; then
     echo "Restarting from $RSTINPUT"
     rstnum=$(ls out*.txt 2>/dev/null | wc -l)
@@ -147,22 +179,33 @@ elif [ -n "$RSTINPUT" ] && [ -f "$RSTINPUT" ]; then
         ADDARG="-i $RESTART_ADD"
         echo "Restart add-on input: $RESTART_ADD"
     fi
+    OUTFILE=$RUNDIR/out.r${rstnum}.txt
     srun --cpu-bind=cores "./$EXE" -r "$RSTINPUT" $ADDARG -t 23:30:00 \
-        1> "$RUNDIR/out.r${rstnum}.txt" 2> "$RUNDIR/err.r${rstnum}.txt"
+        1> "$OUTFILE" 2> "$RUNDIR/err.r${rstnum}.txt" &
 else
     echo "ERROR: -r given but no restart file in $RUNDIR"
     exit 1
 fi
 
+SRUN_PID=$!
+WATCH_PID=""
+if (( STALL_MIN > 0 )); then
+    watch_stall "$SRUN_PID" "$OUTFILE" &
+    WATCH_PID=$!
+fi
+wait "$SRUN_PID"
 EXITCODE=$?
+[ -n "$WATCH_PID" ] && kill "$WATCH_PID" 2>/dev/null
 echo "EXITCODE = $EXITCODE"
 set +o pipefail
 
 # Athena exits with code 3 when it stops on the walltime soft limit (-t): resubmit.
-if [[ $EXITCODE -eq 3 ]]; then
+if [[ $EXITCODE -eq 3 && ${RESUBMIT:-1} == 0 ]]; then
+    echo "RESUBMIT=0: not resubmitting"
+elif [[ $EXITCODE -eq 3 ]]; then
     echo "Resubmitting"
     cd "$SLURMDIR"
-    CC=$CC RUNBASE=$RUNBASE sbatch "$SCRIPT" -r "$TAG"
+    CC=$CC RUNBASE=$RUNBASE WORKTREE=$WORKTREE EXE_SUFFIX=$EXE_SUFFIX sbatch "$SCRIPT" -r "$TAG"
 fi
 
 # make quick snapshots (needs the pyathena conda env, which is not set up on this cluster yet)
@@ -174,4 +217,12 @@ if [ -d "$HOME/.conda/envs/pyathena" ] && [ -f "$pythonscript" ]; then
     srun python -m mpi4py "$pythonscript" "$(pwd)"
 else
     echo "Skipping snapshots: pyathena env or $pythonscript not found"
+fi
+
+# Per-run hook after the snapshots, e.g. the comparison report of crmhd-ncr-8pc-v2
+# (tigress_ncr/report/crmhd_compare.py)
+cd "$RUNDIR"
+if [ -x post_segment.sh ]; then
+    echo "Running post_segment.sh"
+    ./post_segment.sh >> post_segment.log 2>&1 || echo "post_segment.sh failed; see post_segment.log"
 fi

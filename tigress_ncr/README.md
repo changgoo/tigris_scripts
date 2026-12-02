@@ -184,6 +184,29 @@ stellarai-amd and tiger).
   `CC`, `RUNBASE` and `TAG`.
 - Parameters that are missing from a restart file go in `athinput.restart_add` in the run
   directory (CRMHD job).
+- `-r` always prefers `TIGRESS_NCR.final.rst`, which only a clean exit writes. After a crash
+  or a hang, the newest checkpoint is a numbered `.rst`: move the stale `final.rst` aside
+  before restarting.
+- Stellar `tigress_ncr_crmhd_8pc_tc.slurm` only:
+  - `WORKTREE=<name> EXE_SUFFIX=<tag>` runs a build made with `--worktree=<name>
+    --exe_suffix=<tag>`. Resubmitted segments keep both settings.
+  - A stall watchdog runs alongside Athena. If its stdout stops growing for `STALL_MIN`
+    minutes (default 30; 0 turns it off), it writes every rank's `gstack` to
+    `stall_stacks.<jobid>/` in the run directory and kills the step, which is not resubmitted.
+  - After the snapshots, an executable `post_segment.sh` in the run directory runs with its
+    output appended to `post_segment.log`. `crmhd-ncr-8pc-v2` and `crmhd-ncr-8pc-v3` use
+    it to regenerate the comparison reports of `report/crmhd_compare.py` (`--report v2`,
+    `--report v3`) in `/tigress/changgoo/public_html/claude/crmhd-ncr-8pc-v{2,3}-report/`.
+- Reruns of `crmhd-ncr-8pc` from its t = 71.66 checkpoint:
+  - v2: `WORKTREE=lgr4-crmhd-run EXE_SUFFIX=lgr4 sbatch tigress_ncr_crmhd_8pc_tc.slurm -r -v2`
+    (remap shear boundary, gas + CR positivity limiter, ε = 0.5, in `athinput.restart_add`).
+  - v3: `WORKTREE=crmhd-v3-run EXE_SUFFIX=v3 sbatch tigress_ncr_crmhd_8pc_tc.slurm -r -v3`
+    (`ncr-cr-coupling` + `shear-split-cr` + v2's diagnostics, no limiter;
+    `athinput.restart_add` sets `<orbital_advection>/shear_scheme = split`).
+    From its third segment (out.r2.txt) `tigris_ncr_crmhd-fft-icpx-impi-v3.exe` is the
+    `crmhd-v3-shared` build (`pgen-shared-tigress-v2` + `origin/shear-split`); the first
+    build is kept as `...-v3.exe.3837daa2f`. The tables still come from `crmhd-v3-run`
+    (identical).
 
 Monitor with:
 
