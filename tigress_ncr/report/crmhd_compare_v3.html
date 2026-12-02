@@ -1,0 +1,444 @@
+<title>crmhd-ncr-8pc v3 Comparison</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,650&family=Source+Sans+3:wght@400;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: lab-notebook report; ~72ch reading column, chart grids and tables break out to 1180px. */
+:root{
+  --bg:#f5f6f7; --surface:#ffffff; --fg:#1c2228; --muted:#5a6570; --rule:#d8dde2;
+  --accent:#1f6f8b; --code-bg:#eceff2; --grid:#e6e9ec;
+  --c-orig:#b4691f; --c-v2:#2a5fb4; --c-v3:#9c3d8c; --mark:#8a949c;
+  --ok:#2f7d4f; --warn:#a8740f; --bad:#b23a3a;
+  --f-display:"Source Serif 4", Georgia, "Times New Roman", serif;
+  --f-body:"Source Sans 3", "Segoe UI", system-ui, sans-serif;
+  --f-mono:"JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#12161a; --surface:#191e23; --fg:#e2e6ea; --muted:#97a2ab; --rule:#2d343b;
+  --accent:#62b3cf; --code-bg:#20262c; --grid:#262c32;
+  --c-orig:#ec9a52; --c-v2:#74a6f2; --c-v3:#d98bcf; --mark:#7d8790;
+  --ok:#5fbf86; --warn:#e0ac45; --bad:#e57373; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#12161a; --surface:#191e23; --fg:#e2e6ea; --muted:#97a2ab; --rule:#2d343b;
+  --accent:#62b3cf; --code-bg:#20262c; --grid:#262c32;
+  --c-orig:#ec9a52; --c-v2:#74a6f2; --c-v3:#d98bcf; --mark:#7d8790;
+  --ok:#5fbf86; --warn:#e0ac45; --bad:#e57373; color-scheme:dark}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:16px;line-height:1.55;margin:0}
+.wrap{max-width:1180px;margin:0 auto;padding-inline:20px;padding-block:28px 80px}
+.col{max-width:72ch}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;line-height:1.2;margin:0}
+h1{font-size:2.2rem;font-weight:650;letter-spacing:-.01em;margin-top:.35rem}
+h2{font-size:1.5rem;font-weight:650;margin-top:3rem;padding-top:1rem;border-top:1px solid var(--rule)}
+h3{font-size:1.08rem;font-weight:650;margin-top:1.6rem}
+p,ul{margin:.65rem 0}
+li{margin:.2rem 0}
+a{color:var(--accent)}
+code{font-family:var(--f-mono);font-size:.84em;background:var(--code-bg);padding:.06em .3em;border-radius:3px;overflow-wrap:anywhere}
+.eyebrow{font-family:var(--f-mono);font-size:.76rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.lede{font-size:1.08rem;max-width:72ch}
+.muted{color:var(--muted)}
+.small{font-size:.88rem}
+.num{font-variant-numeric:tabular-nums}
+
+/* run cards */
+.runs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px;margin-top:1.4rem}
+.run{background:var(--surface);border:1px solid var(--rule);border-radius:8px;padding:14px 16px;min-width:0}
+.run h3{margin:0;display:flex;align-items:center;gap:.5rem;font-size:1.1rem}
+.sw{display:inline-block;width:14px;height:4px;border-radius:2px;flex:none}
+.sw.orig{background:var(--c-orig)} .sw.v2{background:var(--c-v2)} .sw.v3{background:var(--c-v3)}
+.run dl{display:grid;grid-template-columns:auto 1fr;gap:.2rem .9rem;margin:.6rem 0 0;font-size:.92rem}
+.run dt{color:var(--muted)} .run dd{margin:0;min-width:0}
+.pill{display:inline-block;font-family:var(--f-mono);font-size:.74rem;padding:.08rem .45rem;border-radius:99px;border:1px solid currentColor;line-height:1.5}
+.pill.running{color:var(--ok)} .pill.walltime{color:var(--muted)} .pill.stopped{color:var(--warn)}
+.eras{margin:.5rem 0 0;padding:0;list-style:none;font-size:.88rem}
+.eras li{display:flex;gap:.6rem}
+.eras .t{font-family:var(--f-mono);font-size:.8rem;color:var(--muted);min-width:5.5ch;text-align:right}
+
+/* tables */
+.tw{overflow-x:auto;margin:.8rem 0;max-width:100%}
+table{border-collapse:collapse;font-size:.9rem;font-variant-numeric:tabular-nums;min-width:100%}
+th,td{padding:.38rem .6rem;text-align:right;border-bottom:1px solid var(--rule);white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal;min-width:16ch}
+thead th{font-weight:600;font-size:.82rem;color:var(--muted);vertical-align:bottom}
+thead tr.grp th{color:var(--fg);font-family:var(--f-display);font-size:.95rem;border-bottom:none}
+th.wb,td.wb{border-left:1px solid var(--rule)}
+td.r{font-weight:600}
+td.better{color:var(--ok)} td.worse{color:var(--bad)}
+tbody tr:hover td{background:var(--code-bg)}
+
+/* charts */
+.controls{display:flex;flex-wrap:wrap;gap:.6rem 1.2rem;align-items:center;margin:1rem 0 .4rem;font-size:.92rem}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:6px;overflow:hidden}
+.seg button{font:inherit;font-size:.86rem;background:var(--surface);color:var(--fg);border:0;padding:.3rem .75rem;cursor:pointer}
+.seg button+button{border-left:1px solid var(--rule)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--bg)}
+.seg button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+select{font:inherit;font-size:.88rem;background:var(--surface);color:var(--fg);border:1px solid var(--rule);border-radius:6px;padding:.25rem .4rem}
+.legend{display:flex;gap:1.1rem;flex-wrap:wrap;align-items:center;font-size:.88rem}
+.legend span{display:inline-flex;align-items:center;gap:.4rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:12px}
+.chart{background:var(--surface);border:1px solid var(--rule);border-radius:8px;padding:10px 10px 4px;min-width:0}
+.chart h4{margin:0 0 2px 4px;font-size:.9rem;font-weight:600;font-family:var(--f-body)}
+.chart h4 .u{font-weight:400;color:var(--muted);font-size:.82rem;margin-left:.35rem}
+.chart .plot{width:100%;min-height:210px}
+.chart .note{font-size:.78rem;color:var(--muted);margin:2px 4px 4px}
+.tag{font-family:var(--f-mono);font-size:.68rem;color:var(--muted);border:1px solid var(--muted);border-radius:3px;padding:0 .3rem;margin-left:.4rem;vertical-align:1px}
+
+/* movies */
+.movie{margin:1.2rem 0 2rem}
+.movie video{display:block;width:100%;max-width:100%;height:auto;border:1px solid var(--rule);border-radius:6px;background:var(--surface)}
+.movie p{margin:.35rem 0}
+
+/* uPlot 1.6.32 (inlined, trimmed) */
+.uplot,.uplot *,.uplot *::before,.uplot *::after{box-sizing:border-box}
+.uplot{font-family:var(--f-body);line-height:1.5;width:min-content}
+.u-wrap{position:relative;user-select:none}
+.u-over,.u-under{position:absolute}
+.u-under{overflow:hidden}
+.uplot canvas{display:block;position:relative;width:100%;height:100%}
+.u-axis{position:absolute}
+.u-legend{font-size:12px;margin:2px auto 0;text-align:center;color:var(--fg)}
+.u-inline{display:block}
+.u-inline *{display:inline-block}
+.u-inline tr{margin-right:12px}
+.u-legend th{font-weight:500;padding:0;text-align:left;border:0;white-space:nowrap;min-width:0}
+.u-legend th>*{vertical-align:middle;display:inline-block}
+.u-legend td{padding:0 0 0 4px;border:0;text-align:left;white-space:nowrap}
+.u-legend .u-marker{width:10px;height:3px;margin-right:4px;background-clip:padding-box!important}
+.u-inline.u-live th::after{content:":";vertical-align:middle}
+.u-inline:not(.u-live) .u-value{display:none}
+.u-series>*{padding:2px}
+.u-series th{cursor:pointer}
+.u-legend .u-off>*{opacity:.3}
+.u-select{background:rgba(127,127,127,.12);position:absolute;pointer-events:none}
+.u-cursor-x,.u-cursor-y{position:absolute;left:0;top:0;pointer-events:none;will-change:transform}
+.u-hz .u-cursor-x,.u-vt .u-cursor-y{height:100%;border-right:1px dashed var(--muted)}
+.u-hz .u-cursor-y,.u-vt .u-cursor-x{width:100%;border-bottom:1px dashed var(--muted)}
+.u-cursor-pt{position:absolute;top:0;left:0;border-radius:50%;border:0 solid;pointer-events:none;will-change:transform;background-clip:padding-box!important}
+.u-axis.u-off,.u-select.u-off,.u-cursor-x.u-off,.u-cursor-y.u-off,.u-cursor-pt.u-off{display:none}
+.u-legend tr:first-child{display:none}
+@media (prefers-reduced-motion: reduce){*{scroll-behavior:auto!important}}
+</style>
+
+<div class="wrap">
+<header class="col">
+  <div class="eyebrow">TIGRESS-NCR · CRMHD · 8 pc · 1024 × 1024 × 6144 pc</div>
+  <h1>crmhd-ncr-8pc v3 against v2 and the original run</h1>
+  <p class="lede">v3 restarts the original 8 pc CRMHD run from its t = 71.66 checkpoint, as v2 did, with the split-face shear-periodic boundary and no limiter: the gas, scalar and cosmic-ray fluxes through the shear faces are split into the two pieces the partner image touches, and the magnetic field stays on the remap path. This page compares the three runs' history, error-tracking counters, performance and snapshots, and is regenerated after every v3 segment.</p>
+  <p class="small muted" id="gen"></p>
+</header>
+
+<section class="runs" id="runs" aria-label="Runs"></section>
+
+<section>
+<h2 id="setup">What differs between the runs</h2>
+<div class="col">
+<ul>
+  <li><b>Same start.</b> All three histories are identical up to t = 71.66 (70.1 Myr). v2 and v3 start from the checkpoint the original run restarted from at that time.</li>
+  <li><b>Shear boundary.</b> The original run and v2 use the remap scheme: the ghost cells hold a remapped copy of the partner side, and the shear-face flux averages two fluxes computed from different states. v2 adds the conservative positivity limiter (gas and CR energy, ε = 0.5); the original run used the gas limiter with ε = 0.1 from t = 113.70. v3 uses the split face (<code>shear_scheme = split</code>, owner mode, strip PLM pieces for the gas, strip PPM pieces for the CRs) and no limiter. Its face flux is the area-weighted sum of the two pieces' Riemann fluxes, the same on both sides, so the boundary is conservative by construction.</li>
+  <li><b>Builds.</b> v3 is <code>ncr-cr-coupling</code> with <code>shear-split-cr</code> merged, plus the same floor fixes, ceiling bound and history columns as v2, without the limiter. It also has the ray-tracing termination change (#348, nonblocking allreduce instead of RMA), which affects only performance. The original run's builds before t = 113.70 lack the floor fixes, the NCR bail-out and fixes #343 and #345.</li>
+  <li><b>v3 build change.</b> From its third segment (t ≈ 119, the second dotted v3 line) v3 runs the future default build: <code>pgen-shared-tigress-v2</code> (<code>tigris-master</code> with <code>ncr-cr-coupling</code>, the shared TIGRESS problem generator and the same diagnostics) with <code>origin/shear-split</code> merged. Three changes affect the results. The split face's gas and scalar pieces become piece averages of each row's reconstruction instead of row-aligned pencils. The UCT fixes (#351) change the corner EMFs of <code>uct_hlld</code>. And <code>nfofc</code> counts active cells only: before, the ghost layer was tested too and flagged spuriously, so expect a drop of about 10× at the swap. The history gains the CR source-term fallback columns (<code>de_crsrc</code>, <code>dec0_crsrc</code> and their counts).</li>
+  <li><b>Toolchain.</b> v2 and v3 use Intel compilers with Intel MPI; the original run used Open MPI. v3 against v2 is the clean performance comparison.</li>
+  <li><b>Counter definitions.</b> Before t = 113.70 the original run counted <code>nfofc</code> on the last integrator stage only. Later builds count every stage.</li>
+</ul>
+</div>
+</section>
+
+<section>
+<h2 id="windows">Matched windows</h2>
+<p class="col">Statistics over the same time span of every run that reaches it. Rates are per Myr. A window ends at the last time all its runs reached, so it grows with every v3 segment until v3 passes the window's end. The last window starts where the original run ended and compares v2 and v3 only. Coloured cells differ from the window's first run by more than a factor of 2: green is better, red is worse.</p>
+<div class="tw"><table id="tbl-win"></table></div>
+<p class="small muted col">"Largest interval" and "99th percentile" refer to the per-output sums (one history output every 0.01 code time). "Top-10 share" is the fraction of the window's floor energy that came from its ten largest outputs; a value near 100 % means a few events dominate.</p>
+</section>
+
+<section>
+<h2 id="physics">Physical evolution</h2>
+<div class="controls">
+  <div class="legend" id="legend-phys"></div>
+  <div class="seg" role="group" aria-label="Time range">
+    <button type="button" id="rng-v2" aria-pressed="true">Since restart</button><button type="button" id="rng-all" aria-pressed="false">Whole run</button>
+  </div>
+</div>
+<p class="small muted">Bins of 0.5 code time (0.49 Myr): means for instantaneous quantities, sums divided by the bin width for rates. Dotted lines mark the v2 and v3 restart (70.1 Myr) and the original run's limiter and rebuild (111.2 and 132.6 Myr). Hover a chart to read every run at one time; click a legend entry to hide a run; drag to zoom, double-click to reset.</p>
+<div class="grid" id="grid-phys"></div>
+</section>
+
+<section>
+<h2 id="errors">Error tracking</h2>
+<div class="col">
+<p>The pressure floor (<code>e_floor_eos</code>, <code>nbad_p</code>) and the first-order flux corrections (<code>nfofc</code>) respond to the shear-face problem directly. The velocity ceiling (<code>mass_added</code>, <code>nbad_d</code>) raises density where v or v<sub>A</sub> exceeds the limit and is a separate mechanism. Charts tagged <span class="tag">v2 · v3</span> show columns only the v2 and v3 builds write.</p>
+</div>
+<div class="grid" id="grid-err"></div>
+</section>
+
+<section>
+<h2 id="performance">Performance</h2>
+<div class="col">
+<p>All runs use 384 ranks on 4 Stellar Cascade Lake nodes, one 32³ meshblock per rank, and the same fixed time step, so wall time per cycle compares directly. The ratio column compares v3 with v2 (same toolchain); v3's RayT timer also includes the change of termination test. Segment walltimes come from the Athena summary; rows marked ≈ are estimated from the loop timers (crashed, hung or running segments) and leave out any time a hung step made no progress.</p>
+</div>
+<div class="tw"><table id="tbl-seg"></table></div>
+<div class="controls">
+  <label for="perfkey">Timer</label>
+  <select id="perfkey"></select>
+</div>
+<div class="grid" id="grid-perf"></div>
+<h3>Mean wall time per cycle by timer</h3>
+<div class="tw"><table id="tbl-perf"></table></div>
+<p class="small muted col">Loop timers are summed over ranks and divided by the rank count, in seconds per cycle. They do not cover output, so "All" is slightly below the walltime per cycle in the segment table. The original run's builds before the lgr4 branch included the chemistry in OpSplit as well as Photchem.</p>
+</section>
+
+<section>
+<h2 id="movies">Movies</h2>
+<p class="col">Original run on top, then v2, then v3, one frame per code time from the restart to v3's last snapshot. A run without that snapshot (the original run after t = 198) shows an empty panel. Each run's label names its shear-boundary treatment in that frame.</p>
+<div id="movies"></div>
+</section>
+
+<footer class="col small muted" style="margin-top:3rem;border-top:1px solid var(--rule);padding-top:1rem">
+  <p>Units: code time = pc/(km s⁻¹) = 0.978 Myr; code mass = m<sub>H</sub> pc³ = 0.0247 M⊙. Surface densities divide by the 1024 × 1024 pc² area.</p>
+  <p>Generated by <code>tigress_ncr/report/crmhd_compare.py</code> from the run directories on Stellar <code>/scratch/gpfs/changgoo/tigress_ncr/</code>.</p>
+</footer>
+</div>
+
+<script id="report-data" type="application/json">__REPORT_DATA__</script>
+<script src="https://cdn.jsdelivr.net/npm/uplot@1.6.32/dist/uPlot.iife.min.js"></script>
+<script>
+(function(){
+"use strict";
+const D = JSON.parse(document.getElementById("report-data").textContent);
+const M = D.meta;
+const RUN = {}; M.runs.forEach(r => RUN[r.key] = r);
+const KEYS = M.runs.map(r => r.key);
+const TM = M.t_myr;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+const SUP = {"-":"⁻","0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹"};
+function sci(v, d){
+  if (v == null || !isFinite(v)) return "—";
+  if (v === 0) return "0";
+  const a = Math.abs(v);
+  if (a >= 1e-2 && a < 1e4) return v.toPrecision(d || 3).replace(/\.?0+$/, m => m.includes(".") ? "" : m);
+  const e = Math.floor(Math.log10(a)), m = v / Math.pow(10, e);
+  return m.toFixed((d || 3) - 1) + "×10" + String(e).split("").map(c => SUP[c]).join("");
+}
+function fmtSmall(v){
+  if (v == null || !isFinite(v)) return "—";
+  const a = Math.abs(v);
+  if (a === 0) return "0";
+  if (a >= 1e-3 && a < 1e5) return +v.toPrecision(3) + "";
+  const e = Math.floor(Math.log10(a)), m = v / Math.pow(10, e);
+  return (Math.abs(m - 1) < 1e-9 ? "" : (+m.toFixed(1)) + "·") + "10" + String(e).split("").map(c => SUP[c]).join("");
+}
+
+/* ---------- header ---------- */
+$("gen").textContent = "Updated " + M.generated + ". " + M.runs.map(r => (r.key === "orig" ? "Original run" : r.label)
+  + " to t = " + r.t_last_code.toFixed(2) + " (" + r.t_last.toFixed(1) + " Myr)").join("; ") + ".";
+
+function runCard(r){
+  const segs = r.segments, last = segs[segs.length - 1];
+  const st = last ? last.status : "";
+  const cls = st === "running" ? "running" : st === "walltime" ? "walltime" : "stopped";
+  const eras = r.eras.map(e => `<li><span class="t">${e.t_code.toFixed(2)}</span><span>${esc(e.label)} <span class="muted">· ${esc(e.build)}</span></span></li>`).join("");
+  return `<article class="run"><h3><span class="sw ${r.key}"></span>${esc(r.label)} <code>${esc(r.name)}</code></h3>
+  <dl class="num">
+   <dt>Reached</dt><dd>t = ${r.t_last_code.toFixed(2)} code · ${r.t_last.toFixed(1)} Myr</dd>
+   <dt>Segments</dt><dd>${segs.length} &nbsp;<span class="pill ${cls}">last: ${esc(st)}</span></dd>
+   <dt>Time step</dt><dd>${r.dt[0] === r.dt[1] ? sci(r.dt[0]) : sci(r.dt[0]) + " – " + sci(r.dt[1])} code</dd>
+  </dl>
+  <ul class="eras" aria-label="Configuration by start time (code)">${eras}</ul></article>`;
+}
+$("runs").innerHTML = M.runs.map(runCard).join("");
+
+/* ---------- matched-window table ---------- */
+const ROWS = [
+  ["Gas surface density at window end", "sgas_end", "M⊙ pc⁻²", null],
+  ["Stellar mass formed at window end", "sstar_end", "M⊙ pc⁻²", null],
+  ["Mean SFR surface density (10 Myr)", "sfr10_mean", "M⊙ kpc⁻² yr⁻¹", null],
+  ["Mass through the z boundaries", "outflow", "M⊙ pc⁻²", null],
+  ["Ceiling mass added", "mass_added", "M⊙ Myr⁻¹", -1],
+  ["Ceiling mass, largest interval", "mass_added_max", "M⊙", -1],
+  ["Ceiling mass, 99th percentile", "mass_added_p99", "M⊙", -1],
+  ["Ceiling cells (nbad_d)", "nbad_d", "Myr⁻¹", -1],
+  ["Pressure-floor energy (e_floor_eos)", "e_floor_eos", "erg Myr⁻¹", -1],
+  ["Pressure-floor energy, top-10 share", "e_floor_top10", "%", -1],
+  ["Pressure-floor cells per output, median", "nbad_p_med", "", -1],
+  ["First-order flux corrections (nfofc)", "nfofc", "Myr⁻¹", -1],
+  ["CR first-order flux corrections", "nfofc_ec", "Myr⁻¹", -1],
+  ["CR energy-floor cells (nbad_ec)", "nbad_ec", "Myr⁻¹", -1],
+  ["Minimum density", "rho_min", "m_H cm⁻³", +1],
+  ["Maximum speed", "vel_max", "km s⁻¹", -1],
+  ["Maximum temperature", "temp_max", "K", -1],
+];
+function winTable(){
+  const T = M.tables;
+  if (!T.length){ $("tbl-win").innerHTML = "<tr><td>No overlap yet.</td></tr>"; return; }
+  let h = `<thead><tr class="grp"><th></th>` + T.map(w => `<th class="wb" colspan="${w.runs.length}">${w.a.toFixed(1)}–${w.b.toFixed(1)} Myr</th>`).join("") + `</tr>`;
+  h += `<tr><th class="muted" style="font-weight:400">Window</th>` + T.map(w => `<th class="wb" colspan="${w.runs.length}" style="text-align:center;font-weight:400">${esc(w.note)}</th>`).join("") + "</tr>";
+  h += "<tr><th>Quantity</th>" + T.map(w => w.runs.map((k, i) => `<th${i ? "" : ' class="wb"'}><span class="sw ${k}"></span> ${esc(RUN[k].label)}</th>`).join("")).join("") + "</tr></thead><tbody>";
+  const f = (k, v) => k === "e_floor_top10" ? (v == null || !isFinite(v) ? "—" : (100 * v).toFixed(0) + " %") : sci(v);
+  for (const [name, k, unit, dir] of ROWS){
+    h += `<tr><td>${esc(name)}${unit ? ` <span class="muted small">${esc(unit)}</span>` : ""}</td>`;
+    for (const w of T){
+      const a = w.stats[w.runs[0]] && w.stats[w.runs[0]][k];
+      w.runs.forEach((key, i) => {
+        const b = w.stats[key] && w.stats[key][k];
+        let cls = i ? "r" : "wb";
+        if (i && dir && a != null && b != null && isFinite(a) && isFinite(b) && a > 0 && b > 0){
+          const r = b / a;
+          if (k !== "e_floor_top10" && (r > 2 || r < 0.5)) cls += (dir < 0 ? r < 1 : r > 1) ? " better" : " worse";
+        }
+        h += `<td class="num ${cls}">${f(k, b)}</td>`;
+      });
+    }
+    h += "</tr>";
+  }
+  $("tbl-win").innerHTML = h + "</tbody>";
+}
+winTable();
+
+/* ---------- charts ---------- */
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const charts = [];
+const sync = uPlot.sync("t");
+let range = "v2";
+const MARKS = [];
+M.runs.forEach(r => r.eras.forEach((e, i) => { if (e.t > 0) MARKS.push(e.t); }));
+const xMin = () => range === "v2" ? Math.floor(RUN.v2.eras[0].t) - 2 : 0;
+const xMax = () => Math.max(...M.runs.map(r => r.t_last)) + 1;
+
+function marksPlugin(){
+  return { hooks: { draw: u => {
+    const c = u.ctx, {top, height} = u.bbox;
+    c.save(); c.strokeStyle = css("--mark"); c.lineWidth = devicePixelRatio; c.setLineDash([2 * devicePixelRatio, 3 * devicePixelRatio]);
+    for (const t of MARKS){
+      const x = Math.round(u.valToPos(t, "x", true));
+      if (x < u.bbox.left || x > u.bbox.left + u.bbox.width) continue;
+      c.beginPath(); c.moveTo(x, top); c.lineTo(x, top + height); c.stroke();
+    }
+    c.restore();
+  }}};
+}
+
+function makeChart(el, x, ys, opt){
+  const fg = css("--fg"), mu = css("--muted"), gr = css("--grid");
+  const series = [{ value: (u, v) => v == null ? "—" : v.toFixed(1) + " Myr" }];
+  const data = [x];
+  for (const [label, y, color, dash] of ys){
+    series.push({ label, stroke: color, width: 1.4, dash, spanGaps: false, points: { show: false },
+                  value: (u, v) => fmtSmall(v) });
+    data.push(y);
+  }
+  const axis = { stroke: mu, grid: { stroke: gr, width: 1 }, ticks: { stroke: gr, width: 1, size: 4 }, font: "11px " + css("--f-body") };
+  const w = Math.max(240, el.clientWidth);
+  const u = new uPlot({
+    width: w, height: 210, plugins: [marksPlugin()],
+    cursor: { sync: { key: sync.key, setSeries: false }, points: { size: 5 }, drag: { x: true, y: false } },
+    legend: { show: true, live: true },
+    scales: { x: { time: false, range: () => [xMin(), xMax()] },
+              y: opt.log ? { distr: 3, log: 10 } : { auto: true } },
+    axes: [ Object.assign({}, axis, { values: (u, s) => s.map(v => +v.toFixed(0)) }),
+            Object.assign({}, axis, { size: 58, values: (u, s) => s.map(v => fmtSmall(v)) }) ],
+    series,
+  }, data, el);
+  u.over.addEventListener("dblclick", () => u.setScale("x", { min: xMin(), max: xMax() }));
+  charts.push({ u, el });
+  return u;
+}
+
+function chartBox(grid, item, extra){
+  const box = document.createElement("div");
+  box.className = "chart";
+  box.innerHTML = `<h4>${esc(item.title)}${item.v2only ? '<span class="tag">v2 · v3</span>' : ""}${item.unit ? `<span class="u">${esc(item.unit)}</span>` : ""}${item.log ? '<span class="u">· log</span>' : ""}</h4><div class="plot"></div>${extra || ""}`;
+  grid.appendChild(box);
+  return box.querySelector(".plot");
+}
+
+function buildAll(){
+  charts.forEach(c => c.u.destroy()); charts.length = 0;
+  ["grid-phys", "grid-err", "grid-perf"].forEach(id => $(id).innerHTML = "");
+  const col = {}; KEYS.forEach(k => col[k] = css("--c-" + k));
+  for (const [gid, list] of [["grid-phys", D.phys], ["grid-err", D.err]]){
+    for (const it of list){
+      const ys = KEYS.filter(k => it.y[k]).map(k => [RUN[k].label, it.y[k], col[k]]);
+      if (!ys.length) continue;
+      makeChart(chartBox($(gid), it), D.x, ys, it);
+    }
+  }
+  const pk = $("perfkey").value || "All";
+  const P = D.perf;
+  const ys = KEYS.filter(k => P.series[k][pk]).map(k => [RUN[k].label, P.series[k][pk], col[k]]);
+  makeChart(chartBox($("grid-perf"), { title: `${pk} timer`, unit: "s per cycle", log: false }), P.x, ys, { log: false });
+  const ys2 = KEYS.filter(k => P.series[k][pk] && P.series[k].All).map(k => [RUN[k].label, P.series[k][pk].map((v, i) => v == null || !P.series[k].All[i] ? null : v / P.series[k].All[i]), col[k]]);
+  if (pk !== "All") makeChart(chartBox($("grid-perf"), { title: `${pk} share of All`, unit: "fraction", log: false }), P.x, ys2, { log: false });
+}
+
+function legend(){
+  $("legend-phys").innerHTML = M.runs.map(r => `<span><span class="sw ${r.key}"></span>${esc(r.label)}</span>`).join("")
+    + `<span class="muted"><svg width="16" height="10" aria-hidden="true"><line x1="8" y1="0" x2="8" y2="10" stroke="currentColor" stroke-dasharray="2 2"/></svg>configuration change</span>`;
+}
+
+/* perf selector */
+const pkeys = [...new Set(KEYS.flatMap(k => Object.keys(D.perf.series[k] || {})))];
+const ORDER = ["All", "TimeIntegratorTaskList", "SelfGravity", "Photchem", "RayT", "OpSplit", "Userwork"];
+$("perfkey").innerHTML = ORDER.filter(k => pkeys.includes(k)).map(k => `<option value="${k}">${k}</option>`).join("");
+$("perfkey").addEventListener("change", buildAll);
+
+function setRange(r){
+  range = r;
+  $("rng-v2").setAttribute("aria-pressed", r === "v2"); $("rng-all").setAttribute("aria-pressed", r === "all");
+  charts.forEach(c => c.u.setScale("x", { min: xMin(), max: xMax() }));
+}
+$("rng-v2").addEventListener("click", () => setRange("v2"));
+$("rng-all").addEventListener("click", () => setRange("all"));
+
+legend();
+buildAll();
+let rt = null;
+new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => charts.forEach(c => c.u.setSize({ width: Math.max(240, c.el.clientWidth), height: 210 })), 120); }).observe(document.body);
+const rebuild = () => setTimeout(buildAll, 0);
+try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rebuild); } catch (e) {}
+new MutationObserver(rebuild).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+/* ---------- segment table ---------- */
+(function(){
+  let h = "<thead><tr><th>Run · stdout</th><th>t start</th><th>t end</th><th>Cycles</th><th>Wall h</th><th>Zone-cycles s⁻¹</th><th>Myr per day</th><th>End</th></tr></thead><tbody>";
+  for (const r of M.runs){
+    for (const s of r.segments){
+      const cls = s.status === "running" ? "running" : s.status === "walltime" ? "walltime" : "stopped";
+      h += `<tr><td><span class="sw ${r.key}"></span> ${esc(r.label)} · <code>${esc(s.file)}</code></td><td>${s.t0.toFixed(2)}</td><td>${s.t1.toFixed(2)}</td><td>${s.cycles.toLocaleString("en-US")}</td><td>${s.est ? "≈ " : ""}${s.wall_h.toFixed(1)}</td><td>${sci(s.zcs)}</td><td>${s.myr_per_day == null ? "—" : s.myr_per_day.toFixed(1)}</td><td><span class="pill ${cls}">${esc(s.status)}</span></td></tr>`;
+    }
+  }
+  $("tbl-seg").innerHTML = h + "</tbody>";
+})();
+(function(){
+  const T = M.tables;
+  if (!T.length) return;
+  // ratio of the last run to the one before it (v3 / v2: same toolchain)
+  const lab = w => `${RUN[w.runs[w.runs.length - 1]].label} / ${RUN[w.runs[w.runs.length - 2]].label}`;
+  let h = `<thead><tr class="grp"><th></th>` + T.map(w => `<th class="wb" colspan="${w.runs.length + 1}">${w.a.toFixed(1)}–${w.b.toFixed(1)} Myr</th>`).join("") + "</tr>";
+  h += "<tr><th>Timer</th>" + T.map(w => w.runs.map((k, i) => `<th${i ? "" : ' class="wb"'}><span class="sw ${k}"></span> ${esc(RUN[k].label)}</th>`).join("") + `<th>${esc(lab(w))}</th>`).join("") + "</tr></thead><tbody>";
+  for (const k of ORDER){
+    if (!T.some(w => w.runs.some(r => w.perf[r] && w.perf[r][k] != null))) continue;
+    h += `<tr><td>${k}</td>`;
+    for (const w of T){
+      w.runs.forEach((r, i) => {
+        const v = w.perf[r] && w.perf[r][k];
+        h += `<td${i ? "" : ' class="wb"'}>${v == null ? "—" : v.toFixed(3)}</td>`;
+      });
+      const n = w.runs.length, p = w.perf[w.runs[n - 2]], q = w.perf[w.runs[n - 1]];
+      const a = p && p[k], b = q && q[k];
+      h += `<td class="r">${a && b ? (b / a).toFixed(2) : "—"}</td>`;
+    }
+    h += "</tr>";
+  }
+  $("tbl-perf").innerHTML = h + "</tbody>";
+})();
+
+/* ---------- movies ---------- */
+$("movies").innerHTML = M.movies.length ? M.movies.map(m => `<figure class="movie" style="margin-inline:0">
+  <h3>${esc(m.title)}</h3>
+  <video controls muted loop playsinline preload="metadata" poster="${esc(m.poster)}"><source src="${esc(m.file)}" type="video/mp4"></video>
+  <p class="small muted">${m.n0 != null ? `Snapshots ${m.n0}–${m.n1} (${m.nframes} frames, 6 per second), ` : ""}${m.mb} MB.</p>
+</figure>`).join("") : '<p class="muted">No common snapshots yet.</p>';
+})();
+</script>
