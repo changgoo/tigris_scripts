@@ -1,8 +1,8 @@
 #!/bin/bash
 #SBATCH --job-name=crncr-8pc   # short name for the job
 #SBATCH --account=eost
-#SBATCH -N 4                   # node count
-#SBATCH --ntasks-per-node=96   # 384 ranks = 384 meshblocks (1 block/rank)
+#SBATCH -N 8                   # node count
+#SBATCH --ntasks-per-node=96   # 768 ranks = 768 meshblocks (1 block/rank)
 #SBATCH --exclusive
 #SBATCH --time=24:00:00        # total run time limit (HH:MM:SS)
 #SBATCH --mail-type=all
@@ -20,9 +20,10 @@
 # It requires <cr>/self_consistent_flag=1 and <photchem>/mode=ncr (both set in
 # athinput.tigress_ncr) and the 10-column cooling table of the ncr-cr-coupling branch.
 #
-# Runs the production input (athinput.tigress_ncr) but overrides the mesh to 8 pc:
-#   128x128x768 over the full 1024x1024x6144 pc box, 32^3 blocks
-#   -> 4*4*24 = 384 blocks -> 384 ranks (1 block/rank) = 4 full nodes.
+# Runs the production input (athinput.tigress_ncr) but overrides the mesh to 8 pc in a
+# box twice as tall as the MHD run's:
+#   128x128x1536 over 1024x1024x12288 pc (|z| <= 6144 pc), 32^3 blocks
+#   -> 4*4*48 = 768 blocks -> 768 ranks (1 block/rank) = 8 full nodes.
 #
 # Toolchain: built by build_tigress.sh --machine=stellar --cc=<toolchain>; the
 # matching modules come from env.sh. The default is DEFAULT_TOOLCHAIN of env.sh, the
@@ -42,12 +43,17 @@
 #     TAG : suffix of the run-directory name
 #   env CC      : toolchain [default: DEFAULT_TOOLCHAIN of env.sh]
 #   env RUNBASE : parent of the run directory [default: /scratch/gpfs/$USER/tigress_ncr]
-#   env WORKTREE   : tigris worktree the exe was built from [default: ncr-cr-coupling]
-#   env EXE_SUFFIX : --exe_suffix of the build, e.g. lgr4 -> tigris_ncr_crmhd-fft-icpx-impi-lgr4.exe
+#   env WORKTREE   : tigris worktree the exe was built from [default: ncr-prod]
+#   env EXE_SUFFIX : --exe_suffix of the build [default: prod, i.e.
+#                    tigris_ncr_crmhd-fft-icpx-impi-prod.exe; EXE_SUFFIX= for no suffix]
 #   env STALL_MIN  : minutes without new Athena stdout before the step counts as hung; the
 #                    stack of every rank goes to stall_stacks.<jobid>/ in the run directory,
 #                    the step is killed and the job is not resubmitted [default: 30; 0 = off]
 #   env RESUBMIT   : 0 runs a single segment: no resubmission on the walltime exit [default: 1]
+#   env ATH_WALL   : Athena's walltime soft limit (-t) [default: 23:30:00]
+#   env EXTRA_PARAMS : more runtime parameters, appended on a fresh start
+#   Debug test (the stellar-debug QOS takes jobs of <= 30 min):
+#     RESUBMIT=0 ATH_WALL=00:15:00 sbatch --time=00:30:00 <this script> "" -dbg
 
 STARTFLAG=$1
 TAG=$2
@@ -57,7 +63,8 @@ physics=crmhd
 grav=fft
 prob=tigress_ncr
 PID=TIGRESS_NCR
-WORKTREE=${WORKTREE:-ncr-cr-coupling}
+WORKTREE=${WORKTREE:-ncr-prod}
+EXE_SUFFIX=${EXE_SUFFIX-prod}
 SRCDIR=$HOME/tigris/.worktrees/$WORKTREE  # worktree the exe was built from (10-column cooling table)
 SCRIPTDIR=$HOME/tigris_scripts/$prob         # holds athinput.$prob
 SLURMDIR=$SCRIPTDIR/stellar            # holds the exe, env.sh and this script
@@ -72,8 +79,8 @@ EXE=tigris_ncr_${physics}-${grav}-${CC}${EXE_SUFFIX:+-$EXE_SUFFIX}.exe  # e.g. t
 EXEPATH=${SLURMDIR}/$EXE
 INPUT=${SCRIPTDIR}/athinput.${prob}
 
-# --- 8 pc override: refine the 16 pc input to 8 pc over the SAME box -----------
-HIRES="mesh/nx1=128 mesh/nx2=128 mesh/nx3=768"
+# --- 8 pc override: refine the 16 pc input to 8 pc and double the box height ----
+HIRES="mesh/nx1=128 mesh/nx2=128 mesh/nx3=1536 mesh/x3min=-6144 mesh/x3max=6144"
 # ------------------------------------------------------------------------------
 
 # Data tables
@@ -96,7 +103,8 @@ RUNDIR=$RUNBASE/$RUNNAME
 # cr/photchem_flag=1 turns on the CR<->NCR coupling.
 params="job/problem_id=$PID job/output_timing=true $HIRES cr/photchem_flag=1 \
         ray_tracing/rayt_sparse=true ray_tracing/dist_xy_max=2048 ray_tracing/eps_extinct=1.e-8 \
-        photchem_ncr/coolftn_file=$COOL_TBL feedback/pop_synth_file=$POPSYNTH_TBL"
+        photchem_ncr/coolftn_file=$COOL_TBL feedback/pop_synth_file=$POPSYNTH_TBL $EXTRA_PARAMS"
+ATH_WALL=${ATH_WALL:-23:30:00}
 
 echo "RUNDIR = $RUNDIR"
 echo "EXE    = $EXEPATH"
@@ -166,7 +174,7 @@ if [[ $STARTFLAG != "-r" ]]; then
     echo "Starting fresh"
     cp "$INPUT" .
     OUTFILE=$RUNDIR/out.txt
-    srun --cpu-bind=cores "./$EXE" -i "$(basename "$INPUT")" -t 23:30:00 $params \
+    srun --cpu-bind=cores "./$EXE" -i "$(basename "$INPUT")" -t $ATH_WALL $params \
         1> "$OUTFILE" 2> "$RUNDIR/err.txt" &
 elif [ -n "$RSTINPUT" ] && [ -f "$RSTINPUT" ]; then
     echo "Restarting from $RSTINPUT"
@@ -180,7 +188,7 @@ elif [ -n "$RSTINPUT" ] && [ -f "$RSTINPUT" ]; then
         echo "Restart add-on input: $RESTART_ADD"
     fi
     OUTFILE=$RUNDIR/out.r${rstnum}.txt
-    srun --cpu-bind=cores "./$EXE" -r "$RSTINPUT" $ADDARG -t 23:30:00 \
+    srun --cpu-bind=cores "./$EXE" -r "$RSTINPUT" $ADDARG -t $ATH_WALL \
         1> "$OUTFILE" 2> "$RUNDIR/err.r${rstnum}.txt" &
 else
     echo "ERROR: -r given but no restart file in $RUNDIR"
@@ -205,7 +213,7 @@ if [[ $EXITCODE -eq 3 && ${RESUBMIT:-1} == 0 ]]; then
 elif [[ $EXITCODE -eq 3 ]]; then
     echo "Resubmitting"
     cd "$SLURMDIR"
-    CC=$CC RUNBASE=$RUNBASE WORKTREE=$WORKTREE EXE_SUFFIX=$EXE_SUFFIX sbatch "$SCRIPT" -r "$TAG"
+    CC=$CC RUNBASE=$RUNBASE WORKTREE=$WORKTREE EXE_SUFFIX=$EXE_SUFFIX ATH_WALL=$ATH_WALL sbatch "$SCRIPT" -r "$TAG"
 fi
 
 # make quick snapshots (needs the pyathena conda env, which is not set up on this cluster yet)
