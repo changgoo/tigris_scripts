@@ -9,3 +9,4 @@ tigress_ncr/bench/logs/
 .claude/settings.local.json
 *.exe.*
 *.buildinfo.*
+tigress_ncr/report/ncr_prod_page/
