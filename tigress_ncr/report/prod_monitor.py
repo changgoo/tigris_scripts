@@ -133,7 +133,15 @@ def health(rundir):
                 continue
             issues.append(f"{os.path.basename(f)}: {line.strip()[:200]}")
     for d in glob.glob(f"{rundir}/stall_stacks.*"):
-        issues.append(f"stall watchdog fired: {os.path.basename(d)}")
+        msg = f"stall watchdog fired: {os.path.basename(d)}"
+        summ = f"{d}/summary.txt"
+        if os.path.exists(summ):  # the most common stack over the ranks
+            lines = open(summ).read().splitlines()
+            top = [l.strip() for l in lines[2:4] if l.strip()]
+            msg += f" ({lines[1].split(';')[0]}; top: {' | '.join(top) or 'none'})"
+        else:
+            msg += " (no stack summary)"
+        issues.append(msg)
     return issues[-12:]
 
 
