@@ -211,6 +211,15 @@ stellarai-amd and tiger).
   `ct_method = ctc`, `fofc_ct_predict = true`, `prolonged_fofc = false`,
   `<field>/ct_energy_flux = true`, and `shear_scheme = split` with
   `shear_split_emf = mortar` and `shear_split_cr = true`.
+  - MHD was resubmitted from scratch on 2026-12-03 with `EXTRA_PARAMS="output4/dt=5"`
+    (a restart file every 5 code units) after a hang at t = 30 (logs kept in
+    `$RUNBASE/stall_logs/mhd-ncr-8pc-3041149`).
+  - CRMHD at 8 pc from the start fell into widespread first-order fluxes and floors in
+    the upper halo (|z| > 3 kpc) by t = 8, so it now starts at 16 pc:
+    `sbatch tigress_ncr_crmhd_16pc_tc.slurm` (64x64x768, 1 node, tlim = 100, a restart
+    file every 10). The t = 100 restart file is refined uniformly to 8 pc with
+    `~/tigris_tools`, put in `crmhd-ncr-8pc`, and continued with
+    `tigress_ncr_crmhd_8pc_tc.slurm -r` (raise `time/tlim` to 500 for that restart).
 - The earlier `crmhd-ncr-8pc` campaign and its v2/v3 reruns were deleted from scratch on
   2026-12-02; their reports stay in `/tigress/changgoo/public_html/claude/`.
 

@@ -1,0 +1,236 @@
+#!/bin/bash
+#SBATCH --job-name=crncr-16pc  # short name for the job
+#SBATCH --account=eost
+#SBATCH -N 1                   # node count
+#SBATCH --ntasks-per-node=96   # 96 ranks = 96 meshblocks (1 block/rank)
+#SBATCH --exclusive
+#SBATCH --time=24:00:00        # total run time limit (HH:MM:SS)
+#SBATCH --mail-type=all
+#SBATCH --mail-user=changgoo@princeton.edu
+#SBATCH --output=crncr16pc-%j.out
+#SBATCH --error=crncr16pc-%j.err
+#
+# 16 pc CRMHD + NCR *coupling* run of the TIGRESS-NCR executable on Stellar
+# (4x Intel Xeon Platinum 8268 Cascade Lake, 96 cores/node), built with --physics=crmhd
+# (-b --cr=mg --flux=hlld -ncr).
+#
+# The coupling (both directions) is turned on at runtime by cr/photchem_flag=1:
+#   - CR energy density  -> per-cell NCR cosmic-ray ionization rate (xi_cr)
+#   - NCR ion/neutral abundances -> CR scattering coefficient (CROpacity)
+# It requires <cr>/self_consistent_flag=1 and <photchem>/mode=ncr (both set in
+# athinput.tigress_ncr) and the 10-column cooling table of the ncr-cr-coupling branch.
+#
+# Runs the production input (athinput.tigress_ncr) at 16 pc in a box twice as tall as
+# the MHD run's, up to t = 100 (code units), as the start of the tall-box CRMHD run:
+#   64x64x768 over 1024x1024x12288 pc (|z| <= 6144 pc), 32^3 blocks
+#   -> 2*2*24 = 96 blocks -> 96 ranks (1 block/rank) = 1 full node.
+# The t = 100 restart file is then refined to 8 pc with tigris_tools (every 32^3 block -> eight 32^3
+# blocks = the 768-block layout of tigress_ncr_crmhd_8pc_tc.slurm) and continued at 8 pc.
+#
+# Toolchain: built by build_tigress.sh --machine=stellar --cc=<toolchain>; the
+# matching modules come from env.sh. The default is DEFAULT_TOOLCHAIN of env.sh, the
+# benchmarked best for MHD and CRMHD together (see README.md).
+#
+# Run directory: $RUNBASE/crmhd-ncr-16pc[TAG].
+#
+# Chains itself via restart when it stops on the walltime soft limit (athena exit
+# code 3) and stops at tlim = 100.
+#
+# Usage:
+#   sbatch tigress_ncr_crmhd_16pc_tc.slurm [-r] [TAG]
+#     -r  : restart from $PID.final.rst in the run directory, or, if there is none,
+#           from the newest $PID.NNNNN.rst there (e.g. a checkpoint copied from another cluster)
+#     TAG : suffix of the run-directory name
+#   env CC      : toolchain [default: DEFAULT_TOOLCHAIN of env.sh]
+#   env RUNBASE : parent of the run directory [default: /scratch/gpfs/$USER/tigress_ncr]
+#   env WORKTREE   : tigris worktree the exe was built from [default: ncr-prod]
+#   env EXE_SUFFIX : --exe_suffix of the build [default: prod, i.e.
+#                    tigris_ncr_crmhd-fft-icpx-impi-prod.exe; EXE_SUFFIX= for no suffix]
+#   env STALL_MIN  : minutes without new Athena stdout before the step counts as hung; the
+#                    stack of every rank goes to stall_stacks.<jobid>/ in the run directory,
+#                    the step is killed and the job is not resubmitted [default: 30; 0 = off]
+#   env RESUBMIT   : 0 runs a single segment: no resubmission on the walltime exit [default: 1]
+#   env ATH_WALL   : Athena's walltime soft limit (-t) [default: 23:30:00]
+#   env EXTRA_PARAMS : more runtime parameters, appended on a fresh start
+#   Debug test (the stellar-debug QOS takes jobs of <= 30 min):
+#     RESUBMIT=0 ATH_WALL=00:15:00 sbatch --time=00:30:00 <this script> "" -dbg
+
+STARTFLAG=$1
+TAG=$2
+
+# Problem definition and paths
+physics=crmhd
+grav=fft
+prob=tigress_ncr
+PID=TIGRESS_NCR
+WORKTREE=${WORKTREE:-ncr-prod}
+EXE_SUFFIX=${EXE_SUFFIX-prod}
+SRCDIR=$HOME/tigris/.worktrees/$WORKTREE  # worktree the exe was built from (10-column cooling table)
+SCRIPTDIR=$HOME/tigris_scripts/$prob         # holds athinput.$prob
+SLURMDIR=$SCRIPTDIR/stellar            # holds the exe, env.sh and this script
+SCRIPT=${prob}_${physics}_16pc_tc.slurm
+
+source "$SLURMDIR/env.sh"
+CC=${CC:-$DEFAULT_TOOLCHAIN}  # a resubmitted segment keeps the CC of the first one
+load_toolchain "$CC" || exit 1
+
+# Executable (under $SLURMDIR) and input file
+EXE=tigris_ncr_${physics}-${grav}-${CC}${EXE_SUFFIX:+-$EXE_SUFFIX}.exe  # e.g. tigris_ncr_crmhd-fft-icpx-impi.exe
+EXEPATH=${SLURMDIR}/$EXE
+INPUT=${SCRIPTDIR}/athinput.${prob}
+
+# --- 16 pc, box height doubled, stop at t = 100 with a restart file every 10 ----
+HIRES="mesh/nx1=64 mesh/nx2=64 mesh/nx3=768 mesh/x3min=-6144 mesh/x3max=6144 time/tlim=100 output4/dt=10"
+# ------------------------------------------------------------------------------
+
+# Data tables
+TBLDIR="$SRCDIR/inputs/tables"
+COOL_TBL="tigress_coolftn_ncr.txt"
+POPSYNTH_TBL="Z014_GenevaV00.txt"
+
+# Informative run-directory name: <physics>-ncr-<res>pc (res from box / override nx1)
+mesh_val () {
+    grep -E "^[[:space:]]*$1[[:space:]]*=" "$INPUT" | head -1 | sed -E 's/#.*//; s/[^=]*=[[:space:]]*//; s/[[:space:]]*$//'
+}
+x1min=$(mesh_val x1min); x1max=$(mesh_val x1max)
+nx1=$(echo "$HIRES" | grep -oE 'nx1=[0-9]+' | head -1 | cut -d= -f2)
+res=$(( (x1max - x1min) / nx1 ))
+RUNNAME=${physics}-ncr-${res}pc${TAG}
+RUNBASE=${RUNBASE:-/scratch/gpfs/$USER/tigress_ncr}
+RUNDIR=$RUNBASE/$RUNNAME
+
+# Runtime parameter overrides (data-table filenames must be relative to RUNDIR).
+# cr/photchem_flag=1 turns on the CR<->NCR coupling.
+params="job/problem_id=$PID job/output_timing=true $HIRES cr/photchem_flag=1 \
+        ray_tracing/rayt_sparse=true ray_tracing/dist_xy_max=2048 ray_tracing/eps_extinct=1.e-8 \
+        photchem_ncr/coolftn_file=$COOL_TBL feedback/pop_synth_file=$POPSYNTH_TBL $EXTRA_PARAMS"
+ATH_WALL=${ATH_WALL:-23:30:00}
+
+echo "RUNDIR = $RUNDIR"
+echo "EXE    = $EXEPATH"
+echo "INPUT  = $INPUT"
+
+if [ ! -x "$EXEPATH" ]; then
+    echo "ERROR: executable not found: $EXEPATH"
+    echo "       build it with: build_tigress.sh --machine=stellar --cc=$CC --physics=$physics --worktree=$WORKTREE${EXE_SUFFIX:+ --exe_suffix=$EXE_SUFFIX}"
+    exit 1
+fi
+
+# Create/clean the run directory. A fresh start never deletes restart files.
+if [ -d "$RUNDIR" ] ; then
+    echo "directory exists"
+    if [[ $STARTFLAG != "-r" ]]; then
+        if compgen -G "$RUNDIR/*.rst" > /dev/null; then
+            echo "ERROR: $RUNDIR holds restart files; use -r, or move them away for a fresh start"
+            exit 1
+        fi
+        echo "cleaning up"
+        rm -rf "$RUNDIR"/*
+    fi
+else
+    mkdir -p "$RUNDIR"
+fi
+
+cd "$RUNDIR"
+echo "params = $params"
+set -o pipefail
+
+# Stage the executable and tables on every segment so a toolchain change takes effect.
+cp "${SLURMDIR}/$SCRIPT" .
+cp "$EXEPATH" .
+cp "$TBLDIR/$COOL_TBL" .
+cp "$TBLDIR/$POPSYNTH_TBL" .
+
+# Stall watchdog: a hung MPI step prints nothing until the walltime kills it. When the
+# Athena stdout ($2) stops growing for STALL_MIN minutes, dump the stack of every rank
+# with gstack and kill the step (srun, PID $1).
+STALL_MIN=${STALL_MIN:-30}
+watch_stall () {
+    local last=-1 idle=0 size d
+    while kill -0 "$1" 2>/dev/null; do
+        sleep 60
+        size=$(stat -c %s "$2" 2>/dev/null || echo 0)
+        if [[ $size -ne $last ]]; then last=$size; idle=0; continue; fi
+        idle=$((idle+1))
+        if (( idle >= STALL_MIN )); then
+            d=$RUNDIR/stall_stacks.$SLURM_JOB_ID
+            echo "STALL: $2 unchanged for $STALL_MIN min at $(date); stacks in $d"
+            mkdir -p "$d"
+            # --mem=0: the hung step holds all the job's memory
+            timeout 900 srun --overlap --mem=0 -N "$SLURM_JOB_NUM_NODES" --ntasks-per-node=1 bash -c \
+                "for p in \$(pgrep -u $USER -f '^\./$EXE'); do gstack \$p > $d/\$(hostname -s).\$p.txt 2>&1 & done; wait"
+            kill -TERM "$1"; sleep 60; kill -KILL "$1" 2>/dev/null
+            return
+        fi
+    done
+}
+
+RSTINPUT=$PID.final.rst
+if [[ $STARTFLAG == "-r" && ! -f "$RSTINPUT" ]]; then
+    RSTINPUT=$(ls -1 $PID.[0-9]*.rst 2>/dev/null | sort | tail -1)
+fi
+
+if [[ $STARTFLAG != "-r" ]]; then
+    echo "Starting fresh"
+    cp "$INPUT" .
+    OUTFILE=$RUNDIR/out.txt
+    srun --cpu-bind=cores "./$EXE" -i "$(basename "$INPUT")" -t $ATH_WALL $params \
+        1> "$OUTFILE" 2> "$RUNDIR/err.txt" &
+elif [ -n "$RSTINPUT" ] && [ -f "$RSTINPUT" ]; then
+    echo "Restarting from $RSTINPUT"
+    rstnum=$(ls out*.txt 2>/dev/null | wc -l)
+    # Parameters absent from the restart file (e.g. a new <hydro> switch) cannot be
+    # set on the command line; put them in $RESTART_ADD in the run directory.
+    RESTART_ADD=athinput.restart_add
+    ADDARG=""
+    if [ -f "$RESTART_ADD" ]; then
+        ADDARG="-i $RESTART_ADD"
+        echo "Restart add-on input: $RESTART_ADD"
+    fi
+    OUTFILE=$RUNDIR/out.r${rstnum}.txt
+    srun --cpu-bind=cores "./$EXE" -r "$RSTINPUT" $ADDARG -t $ATH_WALL \
+        1> "$OUTFILE" 2> "$RUNDIR/err.r${rstnum}.txt" &
+else
+    echo "ERROR: -r given but no restart file in $RUNDIR"
+    exit 1
+fi
+
+SRUN_PID=$!
+WATCH_PID=""
+if (( STALL_MIN > 0 )); then
+    watch_stall "$SRUN_PID" "$OUTFILE" &
+    WATCH_PID=$!
+fi
+wait "$SRUN_PID"
+EXITCODE=$?
+[ -n "$WATCH_PID" ] && kill "$WATCH_PID" 2>/dev/null
+echo "EXITCODE = $EXITCODE"
+set +o pipefail
+
+# Athena exits with code 3 when it stops on the walltime soft limit (-t): resubmit.
+if [[ $EXITCODE -eq 3 && ${RESUBMIT:-1} == 0 ]]; then
+    echo "RESUBMIT=0: not resubmitting"
+elif [[ $EXITCODE -eq 3 ]]; then
+    echo "Resubmitting"
+    cd "$SLURMDIR"
+    CC=$CC RUNBASE=$RUNBASE WORKTREE=$WORKTREE EXE_SUFFIX=$EXE_SUFFIX ATH_WALL=$ATH_WALL sbatch "$SCRIPT" -r "$TAG"
+fi
+
+# make quick snapshots (needs the pyathena conda env, which is not set up on this cluster yet)
+cd "$RUNDIR"
+pythonscript=$HOME/TIGRESS-CR/python/plot_slices_ncr.py
+if [ -d "$HOME/.conda/envs/pyathena" ] && [ -f "$pythonscript" ]; then
+    module purge; module load anaconda3/2024.6 openmpi/gcc/4.1.6; conda activate pyathena
+    export PYTHONPATH="$HOME/pyathena_master:$PYTHONPATH"
+    srun python -m mpi4py "$pythonscript" "$(pwd)"
+else
+    echo "Skipping snapshots: pyathena env or $pythonscript not found"
+fi
+
+# Per-run hook after the snapshots, e.g. the comparison report of crmhd-ncr-8pc-v2
+# (tigress_ncr/report/crmhd_compare.py)
+cd "$RUNDIR"
+if [ -x post_segment.sh ]; then
+    echo "Running post_segment.sh"
+    ./post_segment.sh >> post_segment.log 2>&1 || echo "post_segment.sh failed; see post_segment.log"
+fi
