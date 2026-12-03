@@ -145,7 +145,7 @@ function render(D){
   document.getElementById('meta').innerHTML=`Report of <b>${esc(D.generated)}</b> · build <b>${esc(D.commit)}</b> (ncr-prod) · regenerated every 6 hours${D.suffix?` · <b>debug runs (${esc(D.suffix)})</b>`:''}`;
   // track
   let tr='';
-  for(const r of R){const p=Math.min(1,r.frac||0)*100;
+  for(const r of R){const p=Math.min(1,(r.t_myr||0)/tl)*100;
     tr+=`<div class="lane"><span class="nm">${esc(r.label)}</span><div class="bar"><i style="width:${p}%;background:${COL[r.key]}"></i><span class="lbl" style="left:${p>60?'auto':`calc(${p}% + 2px)`};${p>60?`right:${100-p}%;color:var(--panel)`:''}">${r.exists?f(r.t_myr,1)+' Myr':'queued'}${r.eta_days?` · ETA ${f(r.eta_days,1)} d`:''}</span></div></div>`}
   tr+=`<div class="axis"><span></span><div>${[0,.25,.5,.75,1].map(x=>`<span>${(tl*x).toFixed(0)}</span>`).join('')}</div></div>`;
   document.getElementById('track').innerHTML=tr;
@@ -176,7 +176,7 @@ function render(D){
   // slices
   const sl=R.flatMap(r=>(r.frames||[]).map(fr=>`<figure><img src="${esc(fr.img)}?v=${encodeURIComponent(D.generated_iso)}" alt="${esc(r.label)} ${esc(fr.title)}, frame ${fr.num}" loading="lazy"><figcaption><b style="color:${COL[r.key]}">${esc(r.label)}</b> · ${esc(fr.title)} · output ${fr.num} (≈ ${f(fr.num*0.9778,1)} Myr) · ${fr.count} frames so far</figcaption></figure>`));
   document.getElementById('sl').innerHTML=sl.length?sl.join(''):'<p class="meta">No snapshots yet.</p>';
-  document.getElementById('foot').innerHTML=`Runs in <code>/scratch/gpfs/changgoo/tigress_ncr</code>. Settings: 8 pc, ct_method = ctc, ct_energy_flux, fofc_ct_predict, shear_scheme = split with the mortar EMF and the CR split face. Code time unit 0.9778 Myr; tlim = 500.`;
+  document.getElementById('foot').innerHTML=`Runs in <code>/scratch/gpfs/changgoo/tigress_ncr</code>. Settings: 8 pc, ct_method = ctc, ct_energy_flux, fofc_ct_predict, shear_scheme = split with the mortar EMF and the CR split face. Code time unit 0.9778 Myr; tlim = 500. CRMHD runs at 16 pc to t = 100, then continues at 8 pc from the refined restart.`;
 }
 fetch('data.json?v='+Date.now()).then(r=>r.json()).then(render).catch(e=>{document.getElementById('meta').textContent='Could not load data.json: '+e});
 }

@@ -38,8 +38,9 @@ PHASES = ["CNM", "UNM", "WNM", "WHIM", "HIM"]
 RUNS = [
     dict(key="mhd", label="MHD", name="mhd-ncr-8pc", job="mhd-ncr-8pc",
          box="1024 × 1024 × 6144 pc", grid="128 × 128 × 768", nodes=4),
-    dict(key="crmhd", label="CRMHD", name="crmhd-ncr-8pc", job="crncr-8pc",
-         box="1024 × 1024 × 12288 pc", grid="128 × 128 × 1536", nodes=8),
+    # CRMHD: 16 pc to t = 100, then refined to 8 pc with tigris_tools (crmhd-ncr-8pc)
+    dict(key="crmhd", label="CRMHD 16 pc", name="crmhd-ncr-16pc", job="crncr-16pc",
+         box="1024 × 1024 × 12288 pc", grid="64 × 64 × 768", nodes=1, tlim=100.0),
 ]
 MOVIES = [("snapshot_ncr", "Projections and slices"), ("ncr_slices", "x–z slices")]
 RATE_WINDOW_H = 6.0              # wall hours for the current speed
@@ -217,11 +218,12 @@ def latest_frame(rundir, sub):
 # ---------------------------------------------------------------------------------------
 def run_report(run, suffix, img_dir, public_dir):
     rundir = f"{BASE}/{run['name']}{suffix}"
+    tlim = run.get("tlim", TLIM)
     r = dict(key=run["key"], label=run["label"], name=run["name"] + suffix,
              box=run["box"], grid=run["grid"], nodes=run["nodes"],
              # debug tests were submitted as mhd-dbg / crmhd-dbg
              job=job_state(run["job"] if not suffix else f"{run['key']}{suffix}"),
-             exists=os.path.isdir(rundir), tlim_myr=TLIM * T_MYR)
+             exists=os.path.isdir(rundir), tlim_myr=tlim * T_MYR)
     if not r["exists"]:
         return r
     outs = out_files(rundir)
@@ -229,7 +231,7 @@ def run_report(run, suffix, img_dir, public_dir):
     lc = last_cycle(outs[-1]) if outs else None
     if lc:
         r.update(cycle=lc[0], t_myr=lc[1] * T_MYR, dt_kyr=lc[2] * T_MYR * 1e3,
-                 frac=lc[1] / TLIM,
+                 frac=lc[1] / tlim,
                  last_out_age_min=(datetime.datetime.now().timestamp()
                                    - os.path.getmtime(outs[-1])) / 60)
     lt_path = f"{rundir}/{PID}.loop_time.txt"
@@ -245,7 +247,7 @@ def run_report(run, suffix, img_dir, public_dir):
                      rate_window_h=float(wall[-1] - wall[k0]),
                      s_per_cycle=float(np.mean(lt["All"][k0:] / lt["Nblocks"][k0:])))
             if rate > 0 and lc:
-                r["eta_days"] = (TLIM - lc[1]) * T_MYR / rate
+                r["eta_days"] = (tlim - lc[1]) * T_MYR / rate
             perf = {}
             for k in ["TimeIntegratorTaskList", "SelfGravity", "RayT", "Photchem",
                       "OpSplit", "Userwork"]:
