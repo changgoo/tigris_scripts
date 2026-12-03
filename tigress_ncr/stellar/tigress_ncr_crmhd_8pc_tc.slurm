@@ -143,10 +143,24 @@ cp "$TBLDIR/$POPSYNTH_TBL" .
 
 # Stall watchdog: a hung MPI step prints nothing until the walltime kills it. When the
 # Athena stdout ($2) stops growing for STALL_MIN minutes, dump the stack of every rank
-# with gstack and kill the step (srun, PID $1).
+# with gstack and kill the step (srun, PID $1). The ranks are found by process name: Slurm
+# starts them by absolute path, and the kernel keeps the first 15 characters of the name.
+# stall_stacks.<jobid>/ gets <node>.<pid>.txt (stack), <node>.ps.txt (process list),
+# and summary.txt (the most common tigris frames over the ranks, also in the job output).
 STALL_MIN=${STALL_MIN:-30}
+stall_summary () {
+    local d=$1 f
+    for f in "$d"/*.[0-9]*.txt; do
+        [ -e "$f" ] || continue
+        # main thread (Thread 1, or the whole file for one thread): innermost three
+        # frames outside the system and MPI libraries
+        awk '/^Thread /{main=($2==1)} (main||!seen_thread) && /^#[0-9]/ && !/ from \/(usr|lib|opt)/ {
+                 for (k=1;k<=NF;k++) if ($k=="in") {print $(k+1); break} }
+             /^Thread /{seen_thread=1}' "$f" | head -3 | paste -sd'<' -
+    done | sort | uniq -c | sort -rn
+}
 watch_stall () {
-    local last=-1 idle=0 size d
+    local last=-1 idle=0 size d n
     while kill -0 "$1" 2>/dev/null; do
         sleep 60
         size=$(stat -c %s "$2" 2>/dev/null || echo 0)
@@ -158,7 +172,15 @@ watch_stall () {
             mkdir -p "$d"
             # --mem=0: the hung step holds all the job's memory
             timeout 900 srun --overlap --mem=0 -N "$SLURM_JOB_NUM_NODES" --ntasks-per-node=1 bash -c \
-                "for p in \$(pgrep -u $USER -f '^\./$EXE'); do gstack \$p > $d/\$(hostname -s).\$p.txt 2>&1 & done; wait"
+                "h=\$(hostname -s); ps -u $USER -o pid,stat,pcpu,rss,etime,args > $d/\$h.ps.txt
+                 for p in \$(pgrep -u $USER -x '${EXE:0:15}'); do
+                     timeout 600 gstack \$p > $d/\$h.\$p.txt 2>&1 &
+                 done; wait"
+            n=$(ls "$d" | grep -vc -e '\.ps\.txt$' -e '^summary')
+            { echo "stall at $(date) after: $(tail -1 "$2")"
+              echo "stacks of $n ranks; count, innermost tigris frames:"
+              stall_summary "$d" | head -20; } > "$d/summary.txt"
+            echo "STALL: stacks of $n ranks; summary.txt:"; sed 's/^/  /' "$d/summary.txt"
             kill -TERM "$1"; sleep 60; kill -KILL "$1" 2>/dev/null
             return
         fi
