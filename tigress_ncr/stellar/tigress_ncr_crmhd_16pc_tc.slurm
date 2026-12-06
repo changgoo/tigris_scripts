@@ -21,7 +21,8 @@
 # athinput.tigress_ncr) and the 10-column cooling table of the ncr-cr-coupling branch.
 #
 # Runs the production input (athinput.tigress_ncr) at 16 pc in a box twice as tall as
-# the MHD run's, up to t = 100 (code units), as the start of the tall-box CRMHD run:
+# the MHD run's, up to t = TLIM (code units; 100 for the start of the tall-box CRMHD run,
+# extended to 200 on 2026-12-06):
 #   64x64x768 over 1024x1024x12288 pc (|z| <= 6144 pc), 32^3 blocks
 #   -> 2*2*24 = 96 blocks -> 96 ranks (1 block/rank) = 1 full node.
 # The t = 100 restart file is then refined to 8 pc with tigris_tools (every 32^3 block -> eight 32^3
@@ -34,7 +35,11 @@
 # Run directory: $RUNBASE/crmhd-ncr-16pc[TAG].
 #
 # Chains itself via restart when it stops on the walltime soft limit (athena exit
-# code 3) and stops at tlim = 100.
+# code 3) and stops at tlim = TLIM.
+#
+# Restart files: one every 10 code units (output4). At the start and end of every segment,
+# prune_rst deletes the numbered ones except those at multiples of RST_KEEP_DT (t = 50, 100,
+# ...; the time is read from the file header) and the newest; final.rst is never deleted. Files in subdirectories (e.g. t100/) are left alone.
 #
 # Usage:
 #   sbatch tigress_ncr_crmhd_16pc_tc.slurm [-r] [TAG]
@@ -52,6 +57,8 @@
 #   env RESUBMIT   : 0 runs a single segment: no resubmission on the walltime exit [default: 1]
 #   env ATH_WALL   : Athena's walltime soft limit (-t) [default: 23:30:00]
 #   env EXTRA_PARAMS : more runtime parameters, appended on a fresh start
+#   env TLIM       : time limit, also applied on a restart [default: 200]
+#   env RST_KEEP_DT: keep the numbered restart files at multiples of this time [default: 50]
 #   Debug test (the stellar-debug QOS takes jobs of <= 30 min):
 #     RESUBMIT=0 ATH_WALL=00:15:00 sbatch --time=00:30:00 <this script> "" -dbg
 
@@ -80,7 +87,10 @@ EXEPATH=${SLURMDIR}/$EXE
 INPUT=${SCRIPTDIR}/athinput.${prob}
 
 # --- 16 pc, box height doubled, stop at t = 100 with a restart file every 10 ----
-HIRES="mesh/nx1=64 mesh/nx2=64 mesh/nx3=768 mesh/x3min=-6144 mesh/x3max=6144 time/tlim=100 output4/dt=10"
+TLIM=${TLIM:-200}
+RST_DT=10
+RST_KEEP_DT=${RST_KEEP_DT:-50}
+HIRES="mesh/nx1=64 mesh/nx2=64 mesh/nx3=768 mesh/x3min=-6144 mesh/x3max=6144 time/tlim=$TLIM output4/dt=$RST_DT"
 # ------------------------------------------------------------------------------
 
 # Data tables
@@ -187,6 +197,35 @@ watch_stall () {
     done
 }
 
+# Delete the numbered restart files except those at multiples of RST_KEEP_DT and the newest;
+# final.rst is kept. The time of a file comes from its header: a numbered restart file
+# stores the next_time of the *next* dump, so its own time is next_time - dt. (Its number
+# does not give the time: a restart from a final.rst written exactly at an output time
+# skips that time, so 00010 of this run is at t = 110.)
+rst_time () {
+    head -c 300000 "$1" | strings | awk '
+        /^<output/ {blk=1; rst=0; nt=""; dt=""; next}
+        /^</       {blk=0}
+        blk && /^file_type/ && $3=="rst" {rst=1}
+        blk && /^next_time/ {nt=$3}
+        blk && /^dt/        {dt=$3}
+        rst && nt!="" && dt!="" {printf "%.6f\n", nt-dt; exit}'
+}
+prune_rst () {
+    local newest f t
+    newest=$(ls -1 $PID.[0-9]*.rst 2>/dev/null | sort | tail -1)
+    for f in $PID.[0-9]*.rst; do
+        [ -f "$f" ] && [ "$f" != "$newest" ] || continue
+        t=$(rst_time "$f")
+        [ -n "$t" ] || { echo "prune_rst: no time in $f; kept"; continue; }
+        awk -v t="$t" -v k="$RST_KEEP_DT" 'BEGIN{r=t-k*int(t/k+0.5); exit !(r<1e-6 && r>-1e-6)}' \
+            && continue
+        echo "prune_rst: deleting $f (t = $t)"
+        rm -f "$f"
+    done
+}
+prune_rst
+
 RSTINPUT=$PID.final.rst
 if [[ $STARTFLAG == "-r" && ! -f "$RSTINPUT" ]]; then
     RSTINPUT=$(ls -1 $PID.[0-9]*.rst 2>/dev/null | sort | tail -1)
@@ -210,7 +249,7 @@ elif [ -n "$RSTINPUT" ] && [ -f "$RSTINPUT" ]; then
         echo "Restart add-on input: $RESTART_ADD"
     fi
     OUTFILE=$RUNDIR/out.r${rstnum}.txt
-    srun --cpu-bind=cores "./$EXE" -r "$RSTINPUT" $ADDARG -t $ATH_WALL \
+    srun --cpu-bind=cores "./$EXE" -r "$RSTINPUT" $ADDARG -t $ATH_WALL time/tlim=$TLIM \
         1> "$OUTFILE" 2> "$RUNDIR/err.r${rstnum}.txt" &
 else
     echo "ERROR: -r given but no restart file in $RUNDIR"
@@ -228,6 +267,7 @@ EXITCODE=$?
 [ -n "$WATCH_PID" ] && kill "$WATCH_PID" 2>/dev/null
 echo "EXITCODE = $EXITCODE"
 set +o pipefail
+prune_rst
 
 # Athena exits with code 3 when it stops on the walltime soft limit (-t): resubmit.
 if [[ $EXITCODE -eq 3 && ${RESUBMIT:-1} == 0 ]]; then
@@ -235,7 +275,8 @@ if [[ $EXITCODE -eq 3 && ${RESUBMIT:-1} == 0 ]]; then
 elif [[ $EXITCODE -eq 3 ]]; then
     echo "Resubmitting"
     cd "$SLURMDIR"
-    CC=$CC RUNBASE=$RUNBASE WORKTREE=$WORKTREE EXE_SUFFIX=$EXE_SUFFIX ATH_WALL=$ATH_WALL sbatch "$SCRIPT" -r "$TAG"
+    CC=$CC RUNBASE=$RUNBASE WORKTREE=$WORKTREE EXE_SUFFIX=$EXE_SUFFIX ATH_WALL=$ATH_WALL \
+        TLIM=$TLIM RST_KEEP_DT=$RST_KEEP_DT sbatch "$SCRIPT" -r "$TAG"
 fi
 
 # make quick snapshots (needs the pyathena conda env, which is not set up on this cluster yet)
