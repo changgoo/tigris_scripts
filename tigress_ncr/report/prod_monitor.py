@@ -38,9 +38,9 @@ PHASES = ["CNM", "UNM", "WNM", "WHIM", "HIM"]
 RUNS = [
     dict(key="mhd", label="MHD", name="mhd-ncr-8pc", job="mhd-ncr-8pc",
          box="1024 × 1024 × 6144 pc", grid="128 × 128 × 768", nodes=4),
-    # CRMHD: 16 pc to t = 100, then refined to 8 pc with tigris_tools (crmhd-ncr-8pc)
+    # CRMHD: 16 pc to t = 200; its t = 100 restart file (t100/) is refined to 8 pc with tigris_tools
     dict(key="crmhd", label="CRMHD 16 pc", name="crmhd-ncr-16pc", job="crncr-16pc",
-         box="1024 × 1024 × 12288 pc", grid="64 × 64 × 768", nodes=1, tlim=100.0),
+         box="1024 × 1024 × 12288 pc", grid="64 × 64 × 768", nodes=1, tlim=200.0),
 ]
 MOVIES = [("snapshot_ncr", "Projections and slices"), ("ncr_slices", "x–z slices")]
 RATE_WINDOW_H = 6.0              # wall hours for the current speed
@@ -163,6 +163,41 @@ def bin_series(t, ys, nbin=700):
     return out
 
 
+# Top-level timers of the loop_time output, in plotting (stacking) order; their sum falls
+# short of All by the untimed rest (NewDt, AMR, particle IDs, output, ...), shown as other.
+PERF_TASKS = ["TimeIntegratorTaskList", "SelfGravity", "RayT", "Photchem", "OpSplit",
+              "Userwork"]
+
+
+def perf_series(lt, nbin=100):
+    """Speed and wall seconds per cycle by timer, over equal bins of simulation time.
+
+    A loop_time row covers the dn cycles since the previous row; X/Nblocks is the wall
+    time per cycle of timer X over those cycles (the timers are summed over the blocks)."""
+    t = lt["time"]
+    dn = np.diff(lt["ncycle"], prepend=0)
+    dt = np.diff(t, prepend=0.0)
+    per = {k: np.nan_to_num(lt[k]) / lt["Nblocks"] for k in PERF_TASKS + ["All"] if k in lt}
+    edges = np.linspace(0, t[-1], min(nbin, len(t)) + 1)
+    idx = np.clip(np.digitize(t, edges) - 1, 0, len(edges) - 2)
+    ncyc = np.bincount(idx, dn, minlength=len(edges) - 1)
+    ok = ncyc > 0
+    wall = np.bincount(idx, per["All"] * dn, minlength=len(edges) - 1)
+    out = {"t": rnd(((edges[:-1] + edges[1:]) / 2)[ok] * T_MYR),
+           "speed": rnd((np.bincount(idx, dt, minlength=len(edges) - 1) * T_MYR
+                         / (wall / 86400))[ok]),
+           "spc": rnd((wall / np.maximum(ncyc, 1))[ok])}
+    rest = wall.copy()
+    for k in PERF_TASKS:
+        if k not in per:
+            continue
+        w = np.bincount(idx, per[k] * dn, minlength=len(edges) - 1)
+        rest -= w
+        out[k] = rnd((w / np.maximum(ncyc, 1))[ok])
+    out["other"] = rnd((np.maximum(rest, 0) / np.maximum(ncyc, 1))[ok])
+    return out
+
+
 def rnd(a, n=4):
     return [None if not np.isfinite(v) else float(f"{v:.{n}g}") for v in np.asarray(a, float)]
 
@@ -262,6 +297,7 @@ def run_report(run, suffix, img_dir, public_dir):
                 if k in lt:
                     perf[k] = float(np.nanmean(lt[k][k0:]) / np.nanmean(lt["All"][k0:]))
             r["perf"] = perf
+            r["perf_series"] = perf_series(lt)
     rsts = sorted(glob.glob(f"{rundir}/{PID}.[0-9]*.rst"))
     r["last_rst"] = os.path.basename(rsts[-1]) if rsts else None
     r["disk_gb"] = dir_bytes(rundir) / 1e9
@@ -327,6 +363,11 @@ def main():
                 generated_iso=now.isoformat(timespec="minutes"),
                 commit=build_commit(), suffix=a.suffix, public=PUBLIC_URL,
                 runs=[run_report(r, a.suffix, img_dir, PUBLIC_DIR) for r in RUNS])
+    # drop images of frames the page no longer shows (e.g. a run started over)
+    shown = {os.path.basename(fr["img"]) for r in data["runs"] for fr in r.get("frames", [])}
+    for f in glob.glob(os.path.join(img_dir, "*.jpg")):
+        if os.path.basename(f) not in shown:
+            os.remove(f)
     with open(os.path.join(a.page, "data.json"), "w") as f:
         json.dump(data, f, separators=(",", ":"))
     shutil.copy(os.path.join(HERE, "prod_monitor.html"), os.path.join(a.page, "index.html"))

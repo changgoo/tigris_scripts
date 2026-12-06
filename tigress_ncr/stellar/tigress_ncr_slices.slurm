@@ -8,6 +8,8 @@
 #SBATCH --error=slices-%j.err
 
 RUNBASE=/scratch/gpfs/$USER/tigress_ncr
+# usage: sbatch tigress_ncr_slices.slurm [RUNNAME] [snapshot numbers ...]
+#   with no numbers, every snapshot is plotted; the movies always use all frames
 RUNNAME=${1:-mhd-ncr-8pc}
 
 # make quick snapshots
@@ -17,4 +19,4 @@ module purge; module load anaconda3/2024.6 openmpi/gcc/4.1.6; conda activate pya
 PYTHONDIR=$HOME/pyathena_master
 export PYTHONPATH="$PYTHONDIR:$PYTHONPATH"
 pythonscript=$HOME/TIGRESS-CR/python/plot_slices_ncr.py
-srun python -m mpi4py "$pythonscript" "$(pwd)"
+srun python -m mpi4py "$pythonscript" "$(pwd)" "${@:2}"
