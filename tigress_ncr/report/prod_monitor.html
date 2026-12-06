@@ -39,6 +39,9 @@ th{font-weight:500;color:var(--mute)}td.n{text-align:right;font-variant-numeric:
 .fig{position:relative;height:190px}.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .legend{display:flex;gap:18px;font-size:14px;margin:0 0 12px}.sw{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
 .read{font-size:13px;color:var(--mute);min-height:20px;font-variant-numeric:tabular-nums}
+.tk{--t1:light-dark(#257de0,#338ced);--t2:light-dark(#f47230,#e76624);--t3:light-dark(#00b894,#00a888);--t4:light-dark(#f2a600,#d28e05);--t5:light-dark(#ee7fac,#e24d8b);--t6:light-dark(#008a17,#0aac23);--t7:light-dark(#6a4ce2,#9887ef)}
+.legend.tasks{flex-wrap:wrap;gap:8px 18px}.legend.tasks .sw{height:10px;width:12px;border-radius:2px}
+.fig.tall{height:240px}
 .slices{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.slices figure{margin:0;background:var(--panel);border:1px solid var(--rule);padding:10px}
 .slices img{width:100%;height:auto;display:block;background:#fff}.slices figcaption{font-size:14px;color:var(--mute);padding-top:8px}
 h4{font-size:16px;margin:22px 0 10px}
@@ -50,7 +53,7 @@ pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:
 <header class="band"><div class="wrap">
   <h1 id="title">TIGRESS-NCR production runs</h1>
   <div class="meta" id="meta">Loading the latest report…</div>
-  <nav class="scroll"><a href="#progress">Progress</a><a href="#movies">Movies</a><a href="#evolution">Evolution</a><a href="#numerics">Numerics</a><a href="#slices">Latest slices</a></nav>
+  <nav class="scroll"><a href="#progress">Progress</a><a href="#movies">Movies</a><a href="#evolution">Evolution</a><a href="#numerics">Numerics</a><a href="#performance">Performance</a><a href="#slices">Latest slices</a></nav>
 </div></header>
 
 <section class="band" id="progress" style="padding-top:0"><div class="wrap">
@@ -80,6 +83,16 @@ pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:
   <h2>Numerics</h2>
   <p class="meta">Per history output (every 0.01 code time), averaged over each plotted bin.</p>
   <div class="grid" id="g-num"></div>
+</div></section>
+
+<section class="band tk" id="performance" style="padding-top:0"><div class="wrap">
+  <h2>Performance</h2>
+  <p class="meta">From the loop_time timers (every 100 cycles), averaged over bins of simulation time. Speed is simulated Myr per wall-clock day; the stacked charts split the wall time of one cycle by timer, so their top edge is the cost per cycle.</p>
+  <div class="legend"><span><i class="sw" style="background:var(--mhd)"></i>MHD</span><span><i class="sw" style="background:var(--cr)"></i>CRMHD</span></div>
+  <div class="grid" id="g-perf-lines"></div>
+  <h4>Where the time goes</h4>
+  <div class="legend tasks" id="tlegend"></div>
+  <div class="grid" id="g-perf"></div>
 </div></section>
 
 <section class="band" id="slices" style="padding-top:0"><div class="wrap">
@@ -126,17 +139,59 @@ function charts(id,list,runs){
       for(const v of ty){const y=lg?Y(v):Tp+(H-Tp-B)*(1-(v-a)/(b-a));g+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="var(--rule)"/><text x="${L-5}" y="${y+4}" font-size="12" fill="var(--mute)" text-anchor="end">${lg?'1e'+Math.round(Math.log10(v)):f(v,v<10?2:0)}</text>`}
       for(const q of ser){let d='',pen=false;q.t.forEach((t,j)=>{const v=q.y[j];if(v==null||(lg&&v<=0)){pen=false;return}d+=(pen?'L':'M')+X(t).toFixed(1)+','+Y(v).toFixed(1);pen=true});
         g+=`<path d="${d}" fill="none" stroke="${COL[q.key]}" stroke-width="1.6" stroke-linejoin="round"/>`}
-      g+=`<line id="cx" x1="-9" x2="-9" y1="${Tp}" y2="${H-B}" stroke="var(--mute)" stroke-dasharray="3 3"/><rect x="${L}" y="${Tp}" width="${W-L-R}" height="${H-Tp-B}" fill="transparent"/>`;
+      g+=`<line id="cx" visibility="hidden" x1="-9" x2="-9" y1="${Tp}" y2="${H-B}" stroke="var(--mute)" stroke-dasharray="3 3"/><rect x="${L}" y="${Tp}" width="${W-L-R}" height="${H-Tp-B}" fill="transparent"/>`;
       s.innerHTML=g;
       const cx=s.querySelector('#cx');
-      s.onpointermove=e=>{const bx=s.getBoundingClientRect();const t=(e.clientX-bx.left-L)/(W-L-R)*tmax;if(t<0||t>tmax)return;cx.setAttribute('x1',X(t));cx.setAttribute('x2',X(t));
+      s.onpointermove=e=>{const bx=s.getBoundingClientRect();const t=(e.clientX-bx.left-L)/(W-L-R)*tmax;if(t<0||t>tmax)return;cx.setAttribute('visibility','visible');cx.setAttribute('x1',X(t));cx.setAttribute('x2',X(t));
         rd.textContent=`t = ${t.toFixed(1)} Myr · `+ser.map(q=>{let j=q.t.findIndex(x=>x>=t);if(j<0)return q.label+' –';return q.label+' '+f(q.y[j],3)}).join(' · ')};
-      s.onpointerleave=()=>{cx.setAttribute('x1',-9);cx.setAttribute('x2',-9);rd.textContent=''};
+      s.onpointerleave=()=>{cx.setAttribute('visibility','hidden');rd.textContent=''};
     };
     const ro=new ResizeObserver(draw);ro.observe(s);
   });
 }
 
+const TASKS=[['TimeIntegratorTaskList','Integrator (MHD/CR update)'],['SelfGravity','Self-gravity'],['RayT','Ray tracing'],['Photchem','Photochemistry'],['OpSplit','Operator split'],['Userwork','User work'],['other','Other (dt, output, …)']];
+function stacked(host,r){
+  const P=r.perf_series,card=document.createElement('div');card.className='card';
+  card.innerHTML=`<h3>${esc(r.label)}: wall time per cycle, by timer</h3><div class="u">s per cycle</div><div class="fig tall"><svg role="img" aria-label="${esc(r.label)} wall seconds per cycle, stacked by timer, against simulation time"></svg></div><div class="read"></div>`;
+  host.appendChild(card);
+  const s=card.querySelector('svg'),rd=card.querySelector('.read');
+  const ks=TASKS.filter(([k])=>P[k]),n=P.t.length,tmax=P.t[n-1];
+  const cum=[];let acc=new Array(n).fill(0);
+  for(const [k] of ks){const lo=acc.slice();acc=acc.map((v,j)=>v+(P[k][j]||0));cum.push([lo,acc.slice()])}
+  let hi=Math.max(...acc)*1.05||1;
+  const draw=()=>{
+    const W=s.clientWidth,H=s.clientHeight,L=W<420?40:52,R=8,Tp=6,B=22;
+    const X=t=>L+(W-L-R)*t/(tmax||1),Y=v=>Tp+(H-Tp-B)*(1-v/hi);
+    let g='';const nt=W<420?3:5;
+    for(let j=0;j<=nt;j++){const t=tmax*j/nt;g+=`<line x1="${X(t)}" x2="${X(t)}" y1="${Tp}" y2="${H-B}" stroke="var(--rule)"/><text x="${X(t)}" y="${H-5}" font-size="12" fill="var(--mute)" text-anchor="middle">${t.toFixed(t<10?1:0)}</text>`}
+    for(let j=0;j<=4;j++){const v=hi*j/4;g+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)"/><text x="${L-5}" y="${Y(v)+4}" font-size="12" fill="var(--mute)" text-anchor="end">${v.toFixed(2)}</text>`}
+    ks.forEach(([k],i)=>{const [lo,up]=cum[i];let d='M'+X(P.t[0]).toFixed(1)+','+Y(up[0]).toFixed(1);
+      for(let j=1;j<n;j++)d+='L'+X(P.t[j]).toFixed(1)+','+Y(up[j]).toFixed(1);
+      for(let j=n-1;j>=0;j--)d+='L'+X(P.t[j]).toFixed(1)+','+Y(lo[j]).toFixed(1);
+      g+=`<path d="${d}Z" fill="var(--t${TASKS.findIndex(x=>x[0]===k)+1})" stroke="var(--panel)" stroke-width="1" stroke-linejoin="round"/>`});
+    g+=`<line class="cx" visibility="hidden" x1="-9" x2="-9" y1="${Tp}" y2="${H-B}" stroke="var(--ink)" stroke-dasharray="3 3"/><rect x="${L}" y="${Tp}" width="${W-L-R}" height="${H-Tp-B}" fill="transparent"/>`;
+    s.innerHTML=g;const cx=s.querySelector('.cx');
+    s.onpointermove=e=>{const bx=s.getBoundingClientRect();const t=(e.clientX-bx.left-L)/(W-L-R)*tmax;if(t<0||t>tmax)return;
+      let j=P.t.findIndex(x=>x>=t);if(j<0)j=n-1;cx.setAttribute('visibility','visible');cx.setAttribute('x1',X(P.t[j]));cx.setAttribute('x2',X(P.t[j]));
+      const tot=acc[j]||1;
+      rd.textContent=`t = ${P.t[j].toFixed(1)} Myr · ${f(acc[j],3)} s/cycle · `+ks.slice().map(([k,lab])=>[lab,P[k][j]||0]).sort((a,b)=>b[1]-a[1]).map(([lab,v])=>`${lab} ${(100*v/tot).toFixed(0)}%`).join(' · ')};
+    s.onpointerleave=()=>{cx.setAttribute('visibility','hidden');showLatest()};
+    const showLatest=()=>{const j=n-1,tot=acc[j]||1;rd.textContent=`latest (t = ${P.t[j].toFixed(1)} Myr): ${f(acc[j],3)} s/cycle · `+ks.map(([k,lab])=>[lab,P[k][j]||0]).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([lab,v])=>`${lab} ${(100*v/tot).toFixed(0)}%`).join(' · ')};
+    showLatest();
+  };
+  new ResizeObserver(draw).observe(s);
+}
+function perf(runs){
+  const host=document.getElementById('g-perf');
+  const have=runs.filter(r=>r.perf_series&&r.perf_series.t.length>1);
+  if(!have.length){host.innerHTML='<p class="meta">No timing output yet.</p>';return}
+  document.getElementById('tlegend').innerHTML=TASKS.map(([k,lab],i)=>`<span><i class="sw" style="background:var(--t${i+1})"></i>${esc(lab)}</span>`).join('');
+  const speedRuns=have.map(r=>Object.assign({},r,{hst:{t:r.perf_series.t,speed:r.perf_series.speed,spc:r.perf_series.spc}}));
+  host.innerHTML='';
+  charts('g-perf-lines',[['speed','Speed','simulated Myr per wall day'],['spc','Cost per cycle','wall s per cycle']],speedRuns);
+  for(const r of have)stacked(host,r);
+}
 function render(D){
   const R=D.runs;const tl=R[0].tlim_myr;
   const st=r=>r.job.state;
@@ -172,11 +227,11 @@ function render(D){
   // movies
   const mv=R.flatMap(r=>(r.movies||[]).map(m=>`<a href="${esc(m.url)}" target="_blank" rel="noopener"><b style="color:${COL[r.key]}">${esc(r.label)}</b> · ${esc(m.title)}<small>${esc(m.mb)} MB · updated ${esc(m.updated)}</small></a>`));
   document.getElementById('mov').innerHTML=mv.length?mv.join(''):'<p class="meta">No movies yet: the first ones appear after the first segment\'s post-processing.</p>';
-  charts('g-phys',PHYS,R);charts('g-phase',PH,R);charts('g-num',NUM,R);
+  charts('g-phys',PHYS,R);charts('g-phase',PH,R);charts('g-num',NUM,R);perf(R);
   // slices
   const sl=R.flatMap(r=>(r.frames||[]).map(fr=>`<figure><img src="${esc(fr.img)}?v=${encodeURIComponent(D.generated_iso)}" alt="${esc(r.label)} ${esc(fr.title)}, frame ${fr.num}" loading="lazy"><figcaption><b style="color:${COL[r.key]}">${esc(r.label)}</b> · ${esc(fr.title)} · output ${fr.num} (≈ ${f(fr.num*0.9778,1)} Myr) · ${fr.count} frames so far</figcaption></figure>`));
   document.getElementById('sl').innerHTML=sl.length?sl.join(''):'<p class="meta">No snapshots yet.</p>';
-  document.getElementById('foot').innerHTML=`Runs in <code>/scratch/gpfs/changgoo/tigress_ncr</code>. Settings: 8 pc, ct_method = ctc, ct_energy_flux, fofc_ct_predict, shear_scheme = split with the mortar EMF and the CR split face. Code time unit 0.9778 Myr; tlim = 500. CRMHD runs at 16 pc to t = 100, then continues at 8 pc from the refined restart.`;
+  document.getElementById('foot').innerHTML=`Runs in <code>/scratch/gpfs/changgoo/tigress_ncr</code>. Settings: 8 pc, ct_method = ctc, ct_energy_flux, fofc_ct_predict, shear_scheme = split with the mortar EMF and the CR split face. Code time unit 0.9778 Myr; tlim = 500. CRMHD runs at 16 pc to t = 200 (the t = 100 restart file is kept in crmhd-ncr-16pc/t100/ for the 8 pc refine); its numbered restart files are pruned to every 50 code units and the newest.`;
 }
 fetch('data.json?v='+Date.now()).then(r=>r.json()).then(render).catch(e=>{document.getElementById('meta').textContent='Could not load data.json: '+e});
 }
