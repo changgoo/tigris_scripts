@@ -44,6 +44,9 @@
 #   env RESUBMIT   : 0 runs a single segment: no resubmission on the walltime exit [default: 1]
 #   env ATH_WALL   : Athena's walltime soft limit (-t) [default: 23:30:00]
 #   env EXTRA_PARAMS : more runtime parameters, appended on a fresh start
+#   env I_MPI_COLL_INTRANODE : Intel MPI collectives inside a node, shm or pt2pt [default:
+#                    pt2pt; the shm path is the suspect of the 4-node collective hangs of
+#                    2026-12-03/04, which the single-node CRMHD run never had]
 #   Debug test (the stellar-debug QOS takes jobs of <= 30 min):
 #     RESUBMIT=0 ATH_WALL=00:15:00 sbatch --time=00:30:00 <this script> "" -dbg
 
@@ -65,6 +68,7 @@ SCRIPT=${prob}_${physics}_8pc_tc.slurm
 source "$SLURMDIR/env.sh"
 CC=${CC:-$DEFAULT_TOOLCHAIN}  # a resubmitted segment keeps the CC of the first one
 load_toolchain "$CC" || exit 1
+export I_MPI_COLL_INTRANODE=${I_MPI_COLL_INTRANODE:-pt2pt}  # a resubmitted segment inherits it
 
 # Executable (under $SLURMDIR) and input file
 EXE=tigris_ncr_${physics}-${grav}-${CC}${EXE_SUFFIX:+-$EXE_SUFFIX}.exe  # e.g. tigris_ncr_mhd-fft-icpx-impi.exe
@@ -100,6 +104,7 @@ ATH_WALL=${ATH_WALL:-23:30:00}
 echo "RUNDIR = $RUNDIR"
 echo "EXE    = $EXEPATH"
 echo "INPUT  = $INPUT"
+echo "I_MPI_COLL_INTRANODE = $I_MPI_COLL_INTRANODE"
 
 if [ ! -x "$EXEPATH" ]; then
     echo "ERROR: executable not found: $EXEPATH"
@@ -226,7 +231,8 @@ if [[ $EXITCODE -eq 3 && ${RESUBMIT:-1} == 0 ]]; then
 elif [[ $EXITCODE -eq 3 ]]; then
     echo "Resubmitting"
     cd "$SLURMDIR"
-    CC=$CC RUNBASE=$RUNBASE WORKTREE=$WORKTREE EXE_SUFFIX=$EXE_SUFFIX ATH_WALL=$ATH_WALL sbatch "$SCRIPT" -r "$TAG"
+    CC=$CC RUNBASE=$RUNBASE WORKTREE=$WORKTREE EXE_SUFFIX=$EXE_SUFFIX ATH_WALL=$ATH_WALL \
+        I_MPI_COLL_INTRANODE=$I_MPI_COLL_INTRANODE sbatch "$SCRIPT" -r "$TAG"
 fi
 
 # make quick snapshots (needs the pyathena conda env, which is not set up on this cluster yet)
