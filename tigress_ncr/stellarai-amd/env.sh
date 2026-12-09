@@ -73,6 +73,11 @@ load_toolchain() {
     local fftw_aocc=aocl/aocc/ST/5.3.0
     module purge
     unset I_MPI_CXX
+    # Open MPI 5 coll/han deadlocks in OMPIO collective HDF5 writes across nodes (all
+    # ranks spin in mca_coll_han_comm_create inside H5Dwrite; ito-tracer job 46137,
+    # 2026-11-17). han is only an optimization; tuned collectives replace it. Intel MPI
+    # ignores the variable.
+    export OMPI_MCA_coll=^han
     case "$tc" in
         gcc-impi)
             module load gcc/14 intel-mpi/gcc/2021.18 hdf5/gcc/intel-mpi/1.14.6 $fftw_gcc
