@@ -54,10 +54,11 @@ PID=TIGRESS
 SLURMDIR=$HOME/tigris_scripts/tigress_classic/stellarai-amd
 SCRIPT=tigress_classic_crmhd_8pc_mortarprod.slurm
 TBLDIR=$HOME/tigris/inputs/tables
+[ -d "$TBLDIR" ] || TBLDIR=$HOME/tigris/.worktrees/mortar-prod3/inputs/tables   # main checkout without inputs/tables
 RSTDIR=/scratch/gpfs/EOST/$USER/tigress_classic_sync/rst   # copies: /projects is not mounted on compute nodes
 case $MODEL in
     # 6kpc_LGR4_crmhd_duale-8pc-...-icpx TIGRESS.00006.rst (t = 250.0000)
-    LGR4) SRC_RST=$RSTDIR/LGR4_crmhd.00006.rst; TLIM=700 ;;
+    LGR4) SRC_RST=$RSTDIR/LGR4_crmhd.00006.rst; TLIM=750 ;;   # 700 until 2026-12-09, extended by 50 (user)
     # 6kpc_R8_crmhd-8pc-...-icpx TIGRESS.00005.rst (t = 250.0001)
     R8)   SRC_RST=$RSTDIR/R8_crmhd.00005.rst;   TLIM=750 ;;
     *) echo "ERROR: MODEL must be LGR4 or R8"; exit 1 ;;
@@ -129,7 +130,7 @@ else
     if [ -z "$RSTINPUT" ]; then echo "ERROR: no restart file in $RUNDIR"; exit 1; fi
     rstnum=$(ls out*.txt 2>/dev/null | wc -l)
     echo "$MODEL: restarting from $RUNDIR/$RSTINPUT"
-    srun --cpu-bind=cores "./$EXE" -r "$RSTINPUT" -i athinput.restart_add -t $TWALL \
+    srun --cpu-bind=cores "./$EXE" -r "$RSTINPUT" -i athinput.restart_add -t $TWALL time/tlim=$TLIM \
         ${RST_LAST:+output4/next_time=$RST_LAST} 1> out.r${rstnum}.txt 2> err.r${rstnum}.txt
 fi
 EXITCODE=$?
