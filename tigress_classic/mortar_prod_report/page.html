@@ -1,0 +1,389 @@
+<title>Mortar Production Slices</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: a slice monitor. Run status first (where each rerun is), then one viewer per model:
+   the originals at the restart, then mortar beside remap every 10 code units. Same tokens as
+   the LGR4 Mortar Rerun page so the two read as one set. */
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #14171c; --ink-2: #4b525d; --ink-3: #7b828d;
+  --rule: #dfe3e8; --grid: #eceff3; --track: #e4e8ee;
+  --s-mortar: #2a78d6; --s-orig: #8a909a; --s-cr: #2a78d6; --s-mhd: #d2621e;
+  --ok: #1f7a3a; --ok-bg: #e3f3e8; --warn: #8a5a00; --warn-bg: #fbf0d9; --bad: #b42318; --bad-bg: #fde7e5;
+  --idle: #5b626c; --idle-bg: #eceff3;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121418; --panel: #1a1d22; --ink: #eef0f3; --ink-2: #b7bdc6; --ink-3: #8a919b;
+  --rule: #2c3138; --grid: #23272d; --track: #2a2f36;
+  --s-mortar: #3987e5; --s-orig: #8a909a; --s-cr: #4a93ea; --s-mhd: #e8823f;
+  --ok: #6fcf8e; --ok-bg: #173323; --warn: #e8b85c; --warn-bg: #3a2d12; --bad: #f2877c; --bad-bg: #3d1c19;
+  --idle: #aab1bb; --idle-bg: #262a30;
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121418; --panel: #1a1d22; --ink: #eef0f3; --ink-2: #b7bdc6; --ink-3: #8a919b;
+  --rule: #2c3138; --grid: #23272d; --track: #2a2f36;
+  --s-mortar: #3987e5; --s-orig: #8a909a; --s-cr: #4a93ea; --s-mhd: #e8823f;
+  --ok: #6fcf8e; --ok-bg: #173323; --warn: #e8b85c; --warn-bg: #3a2d12; --bad: #f2877c; --bad-bg: #3d1c19;
+  --idle: #aab1bb; --idle-bg: #262a30;
+  color-scheme: dark }
+body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.5; }
+.wrap { max-width: 1160px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 28px; }
+h1 { font-size: 26px; font-weight: 600; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-2); margin: 0 0 12px; }
+.muted { color: var(--ink-3); }
+header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; justify-content: space-between; }
+header .sub { color: var(--ink-2); margin-top: 4px; max-width: 74ch; }
+.updated { font-size: 13px; color: var(--ink-3); text-align: right; }
+.panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 18px 20px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px;
+  font-size: 12.5px; font-weight: 600; letter-spacing: 0.02em; font-family: var(--sans); }
+.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pill.ok { color: var(--ok); background: var(--ok-bg); }
+.pill.warn { color: var(--warn); background: var(--warn-bg); }
+.pill.bad { color: var(--bad); background: var(--bad-bg); }
+.pill.idle { color: var(--idle); background: var(--idle-bg); }
+.tablebox { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th { text-align: left; font-weight: 500; color: var(--ink-3); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; padding: 6px 10px; border-bottom: 1px solid var(--rule); }
+td { padding: 7px 10px; border-bottom: 1px solid var(--grid); font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.st { font-family: var(--sans); }
+tr:last-child td { border-bottom: 0; }
+.note { font-size: 13px; color: var(--ink-2); max-width: 80ch; margin: 10px 0 0; }
+.bar { position: relative; width: 120px; height: 8px; border-radius: 4px; background: var(--track); display: inline-block; vertical-align: middle; margin-right: 8px; }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--s-cr); }
+/* history charts */
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; color: var(--ink-2); margin-bottom: 14px; }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend i { display: inline-block; width: 18px; height: 0; border-top: 2px solid; }
+.legend i.dash { border-top-style: dashed; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
+@media (max-width: 420px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.chart { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 12px 6px; min-width: 0; position: relative; }
+.chart h3 { margin: 0 4px 2px; font-size: 14px; font-weight: 600; }
+.chart .u { margin: 0 4px 6px; font-size: 12px; color: var(--ink-3); }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart svg text { font-family: var(--mono); font-size: 10.5px; fill: var(--ink-3); }
+.tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px;
+  padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.12); white-space: nowrap; z-index: 2; }
+.tip .r { display: flex; gap: 10px; justify-content: space-between; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.tip .r i { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 5px; }
+.movies { display: grid; gap: 2px; font-size: 13.5px; }
+.movies .mv { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--grid); }
+.movies .mv:last-child { border-bottom: 0; }
+.movies .who { min-width: 150px; font-weight: 600; }
+.movies .who i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 7px; vertical-align: -1px; }
+.movies a { color: var(--s-cr); text-decoration: none; font-weight: 500; }
+.movies a:hover { text-decoration: underline; }
+.movies .meta { font-family: var(--mono); font-size: 12.5px; color: var(--ink-3); }
+h3.sub { font-size: 13px; font-weight: 600; color: var(--ink-2); margin: 18px 0 10px; }
+/* slices */
+.controls { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin-bottom: 14px; }
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.seg button { font: inherit; font-size: 13px; padding: 5px 12px; border: 0; background: var(--panel); color: var(--ink-2); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--rule); }
+.seg button[aria-pressed="true"] { background: var(--s-mortar); color: #fff; }
+.fields { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.fields .gl { font-size: 11px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; margin-right: 5px; }
+.seg.model button { font-size: 14px; font-weight: 600; padding: 6px 16px; }
+.seg.model button small { font-weight: 400; opacity: 0.8; font-family: var(--mono); font-size: 12px; margin-left: 6px; }
+select { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); color: var(--ink); }
+.ctl-label { font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; margin-right: 6px; }
+.step { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); color: var(--ink-2); cursor: pointer; }
+.step:disabled { opacity: 0.4; cursor: default; }
+.slices { display: flex; flex-direction: column; gap: 10px; }
+.group { font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; margin-top: 6px; }
+.srow { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 12px; align-items: start; }
+.srow .lab { font-size: 13px; color: var(--ink-2); padding-top: 4px; display: flex; gap: 7px; align-items: flex-start; }
+.srow .lab i { flex: none; width: 14px; height: 0; border-top: 2px solid; margin-top: 9px; }
+.srow .lab i.dash { border-top-style: dashed; }
+.srow .lab b { font-weight: 600; color: var(--ink); }
+.srow .frame { position: relative; aspect-ratio: 1298 / 512; max-width: 100%; overflow: hidden; border-radius: 4px; background: var(--track); }
+/* scale bars sit on the slice images (white on any colormap), not on the page background */
+.srow .sbar { position: absolute; bottom: 6%; height: 3px; background: #fff; box-shadow: 0 0 2px rgba(0, 0, 0, .85); pointer-events: none; }
+.srow .sbar span { position: absolute; left: 0; bottom: 6px; font-size: 11px; line-height: 1; color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.srow .frame img { width: 100%; height: auto; display: block; }
+.srow .empty { aspect-ratio: 1298 / 512; max-width: 100%; border-radius: 4px; border: 1px dashed var(--rule);
+  display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--ink-3); text-align: center; padding: 8px; }
+.heads { display: grid; grid-template-columns: 512fr 6fr 256fr 6fr 256fr 6fr 256fr; font-size: 12px; color: var(--ink-3); }
+.heads span { min-width: 0; line-height: 1.3; }
+.cbar { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink-3); }
+.cbar .ramp { width: 220px; max-width: 50vw; height: 10px; border-radius: 3px; }
+.cbar .ends { display: flex; justify-content: space-between; width: 220px; max-width: 50vw; font-family: var(--mono); }
+.badge { font-size: 12px; font-weight: 600; color: var(--warn); background: var(--warn-bg); border-radius: 6px; padding: 2px 8px; }
+@media (max-width: 640px) { .srow { grid-template-columns: minmax(0, 1fr); gap: 4px; } .heads { font-size: 10.5px; } }
+:focus-visible { outline: 2px solid var(--s-mortar); outline-offset: 2px; }
+.err { color: var(--bad); }
+</style>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Mortar Production Slices</h1>
+      <div class="sub" id="subtitle">TIGRESS-classic at 8 pc, CRMHD and pure MHD, rerun with the mortar split shear face (ct_method = ctc, fix A for the CR shear ghosts, no dual energy). Each viewer opens with the original remap runs at the restart, then shows each rerun beside its original every 10 code units as the reruns write snapshots.</div>
+    </div>
+    <div class="updated"><div id="updated">&nbsp;</div></div>
+  </header>
+
+  <section class="panel" aria-labelledby="h-runs">
+    <h2 id="h-runs">Reruns</h2>
+    <div class="tablebox"><table id="runs"></table></div>
+    <p class="note" id="runs-note"></p>
+    <h3 class="sub">Movies</h3>
+    <div class="movies" id="movies"></div>
+  </section>
+
+  <section aria-labelledby="h-hist">
+    <h2 id="h-hist">History, 1-unit averages</h2>
+    <div class="controls"><span class="seg model" role="group" aria-label="Model" id="hist-model"></span></div>
+    <div class="legend" id="hist-legend"></div>
+    <div class="grid" id="hist-phys"></div>
+    <h3 class="sub">Numerical health</h3>
+    <div class="grid" id="hist-num"></div>
+    <p class="note" id="hist-note"></p>
+  </section>
+
+  <section aria-labelledby="h-slc">
+    <h2 id="h-slc">Slices</h2>
+    <div class="controls">
+      <span class="seg model" role="group" aria-label="Model" id="slc-model"></span>
+      <span><span class="ctl-label">Time</span><button type="button" class="step" id="slc-prev" aria-label="Previous time">←</button> <select id="slc-time" aria-label="Snapshot time"></select> <button type="button" class="step" id="slc-next" aria-label="Next time">→</button></span>
+      <span class="fields" id="slc-field"></span>
+      <span class="cbar" id="slc-cbar"></span>
+    </div>
+    <div class="srow"><span></span><div class="heads" id="slc-heads"></div></div>
+    <div class="slices" id="slc-rows"></div>
+    <p class="note" id="slc-note"></p>
+  </section>
+</div>
+
+<script>
+const FLD = { nH: { name: "n_H", label: "n<sub>H</sub>", unit: "cm⁻³" }, T: { name: "T", label: "T", unit: "K" }, Bx: { name: "B_x", label: "B<sub>x</sub>", unit: "μG" },
+  By: { name: "B_y", label: "B<sub>y</sub>", unit: "μG" }, Bz: { name: "B_z", label: "B<sub>z</sub>", unit: "μG" },
+  Pc: { name: "P_c/k_B", label: "P<sub>c</sub>/k<sub>B</sub>", unit: "K cm⁻³" },
+  Fc1: { name: "F_c,x", label: "F<sub>c,x</sub>", unit: "erg cm⁻² s⁻¹" }, Fc2: { name: "F_c,y", label: "F<sub>c,y</sub>", unit: "erg cm⁻² s⁻¹" },
+  Fc3: { name: "F_c,z", label: "F<sub>c,z</sub>", unit: "erg cm⁻² s⁻¹" }, sig: { name: "σ_∥", label: "σ<sub>∥</sub>", unit: "s cm⁻²" } };
+const FGROUPS = [["Gas", ["nH", "T"]], ["Field", ["Bx", "By", "Bz"]], ["CRs", ["Pc", "Fc1", "Fc2", "Fc3", "sig"]]];
+const GROUPS = [["CRMHD", ["cr_mortar", "cr_orig"]], ["Pure MHD", ["mhd_mortar", "mhd_orig"]]];
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const SER = [
+  { k: "cr_mortar", name: "CRMHD, mortar", color: "--s-cr", w: 2.4 },
+  { k: "cr_orig", name: "CRMHD, original (remap)", color: "--s-cr", dash: "5 3", w: 1.5 },
+  { k: "mhd_mortar", name: "MHD, mortar", color: "--s-mhd", w: 2.4 },
+  { k: "mhd_orig", name: "MHD, original (remap)", color: "--s-mhd", dash: "5 3", w: 1.5 },
+];
+const PHYS = [
+  { k: "Sgas", t: "Gas surface density", u: "Σ<sub>gas</sub>  [M☉ pc⁻²]" },
+  { k: "Ssfr", t: "Star formation rate", u: "Σ<sub>SFR</sub> (10 Myr)  [M☉ kpc⁻² yr⁻¹]" },
+  { k: "outflow", t: "Net mass outflow", u: "through z = ±6 kpc  [M☉ kpc⁻² yr⁻¹]" },
+  { k: "ME", t: "Magnetic energy", u: "volume integral, code units" },
+  { k: "Ec", t: "Cosmic-ray energy", u: "volume integral, code units (CRMHD only)" },
+  { k: "KE", t: "Kinetic energy", u: "volume integral, code units" },
+];
+const NUM = [
+  { k: "nfofc", t: "First-order flux correction", u: "fraction of cell-stage updates" },
+  { k: "nbad_p", t: "Pressure floor", u: "fraction of cell updates" },
+  { k: "nbad_d", t: "Density floor", u: "fraction of cell updates" },
+  { k: "mceil", t: "Mass added", u: "per unit time, / total gas mass" },
+];
+const fmt = (x, d = 3) => x == null || !isFinite(x) ? "–" : (Math.abs(x) >= 1e4 || (Math.abs(x) < 1e-2 && x !== 0)) ? x.toExponential(d - 1) : (+x.toPrecision(d)).toString();
+const svgEl = (tag, attrs = {}) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [a, v] of Object.entries(attrs)) e.setAttribute(a, v); return e; };
+function niceTicks(lo, hi, n = 4) {
+  const span = hi - lo || Math.abs(hi) || 1, step0 = span / n, mag = 10 ** Math.floor(Math.log10(step0));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(st => span / st <= n + 0.5);
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(+v.toPrecision(10));
+  return out;
+}
+function chart(host, spec, data, log, T0, TL) {
+  const box = document.createElement("div"); box.className = "chart";
+  box.innerHTML = `<h3>${spec.t}</h3><div class="u">${spec.u}</div>`;
+  host.appendChild(box);
+  const W = 340, H = 190, L = 50, R = 10, T = 8, B = 24;
+  const lines = SER.map(sr => {
+    const d = data[sr.k]; if (!d || !d[spec.k]) return null;
+    const pts = d.t.map((t, i) => [t, d[spec.k][i]]).filter(q => q[1] != null && isFinite(q[1]) && (!log || q[1] > 0));
+    return pts.length ? { sr, pts } : null;
+  }).filter(Boolean);
+  const ys = lines.flatMap(l => l.pts.map(q => q[1]));
+  if (!ys.length) { box.insertAdjacentHTML("beforeend", `<p class="note muted">No data yet.</p>`); return; }
+  let lo = Math.min(...ys), hi = Math.max(...ys), ty;
+  if (log) { lo = Math.floor(Math.log10(lo)); hi = Math.ceil(Math.log10(hi)); if (hi === lo) hi = lo + 1; ty = []; for (let e = lo; e <= hi; e++) ty.push(e); }
+  else { const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1; lo = lo >= 0 && lo - pad <= 0 ? 0 : lo - pad; hi += pad; ty = niceTicks(lo, hi); lo = Math.min(lo, ty[0]); hi = Math.max(hi, ty[ty.length - 1]); }
+  const X = t => L + (t - T0) / (TL - T0) * (W - L - R);
+  const Y = v => { const u = log ? Math.log10(v) : v; return T + (1 - (u - lo) / (hi - lo)) * (H - T - B); };
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${spec.t} versus time` });
+  ty.forEach(v => {
+    const y = T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+    svg.appendChild(svgEl("line", { x1: L, x2: W - R, y1: y, y2: y, stroke: css("--grid"), "stroke-width": 1 }));
+    const tx = svgEl("text", { x: L - 6, y: y + 3.5, "text-anchor": "end" }); tx.textContent = log ? `1e${v}` : fmt(v, 3); svg.appendChild(tx);
+  });
+  for (let t = Math.ceil(T0 / 100) * 100; t <= TL; t += 100) {
+    const tx = svgEl("text", { x: X(t), y: H - 6, "text-anchor": "middle" }); tx.textContent = t; svg.appendChild(tx);
+  }
+  svg.appendChild(svgEl("line", { x1: L, x2: W - R, y1: H - B, y2: H - B, stroke: css("--rule"), "stroke-width": 1 }));
+  for (const { sr, pts } of lines) {
+    const d = pts.map((q, i) => `${i ? "L" : "M"}${X(q[0]).toFixed(1)},${Y(q[1]).toFixed(1)}`).join("");
+    const a = { d, fill: "none", stroke: css(sr.color), "stroke-width": sr.w, "stroke-linejoin": "round", "stroke-linecap": "round" };
+    if (sr.dash) a["stroke-dasharray"] = sr.dash;
+    svg.appendChild(svgEl("path", a));
+    if (!sr.dash) { const q = pts[pts.length - 1]; svg.appendChild(svgEl("circle", { cx: X(q[0]), cy: Y(q[1]), r: 3.5, fill: css(sr.color), stroke: css("--panel"), "stroke-width": 2 })); }
+  }
+  const cross = svgEl("line", { y1: T, y2: H - B, stroke: css("--ink-3"), "stroke-width": 1, "stroke-dasharray": "2 2", visibility: "hidden" });
+  svg.appendChild(cross);
+  const hit = svgEl("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent" });
+  svg.appendChild(hit);
+  box.appendChild(svg);
+  const tip = document.createElement("div"); tip.className = "tip"; tip.hidden = true; box.appendChild(tip);
+  const move = ev => {
+    const r = svg.getBoundingClientRect(), sx = (ev.clientX - r.left) / r.width * W;
+    const t = Math.round(T0 + (sx - L) / (W - L - R) * (TL - T0) - 0.5) + 0.5;
+    if (t < T0 || t > TL) return;
+    const rows = lines.map(({ sr, pts }) => { const q = pts.find(z => Math.abs(z[0] - t) < 0.01); return q ? `<div class="r"><span><i style="background:${css(sr.color)}"></i>${sr.name}</span><span>${fmt(q[1], 4)}</span></div>` : ""; }).join("");
+    if (!rows) { tip.hidden = true; cross.setAttribute("visibility", "hidden"); return; }
+    cross.setAttribute("x1", X(t)); cross.setAttribute("x2", X(t)); cross.setAttribute("visibility", "visible");
+    tip.innerHTML = `<div class="muted" style="margin-bottom:3px">t = ${t}</div>${rows}`; tip.hidden = false;
+    const bx = box.getBoundingClientRect(), tw = tip.offsetWidth;
+    let left = ev.clientX - bx.left + 12; if (left + tw > bx.width - 4) left = ev.clientX - bx.left - tw - 12;
+    tip.style.left = Math.max(4, left) + "px"; tip.style.top = (ev.clientY - bx.top + 12) + "px";
+  };
+  hit.addEventListener("pointermove", move);
+  hit.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); });
+}
+function modelButtons(id, D) {
+  const mg = document.getElementById(id);
+  mg.innerHTML = Object.entries(D.models).map(([m, M]) => `<button type="button" data-m="${m}" aria-pressed="${m === V.m}">${m}<small>t₀ = ${M.t0}</small></button>`).join("");
+  mg.querySelectorAll("button").forEach(b => b.onclick = () => { V.m = b.dataset.m; V.t = null; save(); renderHistory(D); renderControls(D); });
+}
+function renderHistory(D) {
+  modelButtons("hist-model", D);
+  const M = D.models[V.m], S = D.series[V.m];
+  document.getElementById("hist-legend").innerHTML = SER.map(sr => `<span><i class="${sr.dash ? "dash" : ""}" style="border-color:${css(sr.color)}"></i>${sr.name}</span>`).join("");
+  const ph = document.getElementById("hist-phys"), nm = document.getElementById("hist-num");
+  ph.innerHTML = ""; nm.innerHTML = "";
+  PHYS.forEach(sp => chart(ph, sp, S, sp.k === "Ssfr", M.t0, M.tlim));
+  NUM.forEach(sp => chart(nm, sp, S, true, M.t0, M.tlim));
+  document.getElementById("hist-note").innerHTML = `Averages over each code time unit (0.978 Myr) from the history files, from t = ${M.t0}. The originals run to t = ${S.cr_orig.t.length ? Math.ceil(S.cr_orig.t[S.cr_orig.t.length - 1]) : "–"} (CRMHD) and ${S.mhd_orig.t.length ? Math.ceil(S.mhd_orig.t[S.mhd_orig.t.length - 1]) : "–"} (MHD). FOFC is a fraction of cell-stage updates: the reruns' code counts both stages of the rk2 step and is divided by 2; the originals' code (July 2026) counted only the last stage, which is shown as is. The floor counters are per cell update as written. Energies are volume integrals in code units. The reruns have no dual energy; the originals did.`;
+}
+let DATA = null, V = { m: "LGR4", t: null, f: "nH" };
+try { const s = JSON.parse(localStorage.getItem("mps-view") || "{}"); if (s.m) V.m = s.m; if (s.f && FLD[s.f]) V.f = s.f; } catch (e) {}
+const save = () => { try { localStorage.setItem("mps-view", JSON.stringify({ m: V.m, f: V.f })); } catch (e) {} };
+
+function statePill(s) {
+  const st = s.state, t = s.t;
+  if (!st) return `<span class="pill idle">not submitted</span>`;
+  if (st === "RUNNING") return `<span class="pill ok">running</span>`;
+  if (st === "HELD") return `<span class="pill warn">held</span>`;
+  if (st === "PENDING") return `<span class="pill warn">queued</span>`;
+  if (t == null) return `<span class="pill bad">failed at start</span>`;
+  if (st === "COMPLETED") return `<span class="pill idle">segment ended</span>`;
+  return `<span class="pill bad">${st.toLowerCase()}</span>`;
+}
+
+function renderRuns(D) {
+  const rows = [];
+  for (const [m, M] of Object.entries(D.models)) {
+    for (const s of M.status) {
+      const t = s.t, frac = t == null ? 0 : Math.max(0, Math.min(1, (t - M.t0) / (M.tlim - M.t0)));
+      const col = s.k.startsWith("cr") ? "--s-cr" : "--s-mhd";
+      const eta = s.eta_h == null ? "–" : s.eta_h < 48 ? `${s.eta_h.toFixed(0)} h` : `${(s.eta_h / 24).toFixed(1)} d`;
+      rows.push(`<tr><td class="st"><b>${m}</b></td><td class="st">${s.name}</td><td>${statePill(s)}</td><td>${s.job || "–"}</td><td><span class="bar"><i style="width:${(100 * frac).toFixed(1)}%;background:${css(col)}"></i></span>${t == null ? `t = ${M.t0}` : `t = ${t.toFixed(2)}`} <span class="muted">/ ${M.tlim}</span></td><td>${s.rate == null ? "–" : `${s.rate.toFixed(2)} /h`}</td><td>${eta}</td><td>${s.zc == null ? "–" : s.zc.toExponential(2)}</td><td class="muted">${s.dir}</td></tr>`);
+    }
+  }
+  document.getElementById("runs").innerHTML = `<thead><tr><th>Model</th><th>Run</th><th>State</th><th>Job</th><th>Progress</th><th>Speed</th><th>Finish in</th><th>Zone-cycles/cpu-s</th><th>Run directory</th></tr></thead><tbody>${rows.join("")}</tbody>`;
+  const MS = Object.entries(D.models);
+  document.getElementById("subtitle").textContent = `TIGRESS-classic at 8 pc, CRMHD and pure MHD, rerun with the mortar split shear face (ct_method = ctc, fix A for the CR shear ghosts, no dual energy). ${MS.map(([m, M]) => `${m} restarts from t = ${M.t0}`).join(", ")}. Each viewer opens with the original remap runs at the restart, then shows each rerun beside its original every ${D.dt} code units as the reruns write snapshots.`;
+  document.getElementById("runs-note").textContent = `Restart states: the original remap runs at ${MS.map(([m, M]) => `t = ${M.t0} (${M.restarts})`).join("; ")}. Ends: ${MS.map(([m, M]) => `${m} t = ${M.tlim}`).join(", ")}. Times in code units (1 = 0.978 Myr). Speed is code time per wall-clock hour of the latest job segment; the finish estimate assumes it holds. Zone-cycles per cpu-second come from the last finished segment.`;
+  const mv = [];
+  for (const [m, M] of Object.entries(D.models)) {
+    for (const s of M.status) {
+      const L = ((D.movies || {})[m] || {})[s.k] || [];
+      const col = s.k.startsWith("cr") ? "--s-cr" : "--s-mhd";
+      const t = L.find(x => x.t) ? L.find(x => x.t).t : null;
+      const made = L.length ? new Date(L[0].made).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
+      mv.push(`<div class="mv"><span class="who"><i style="background:${css(col)}"></i>${m} · ${s.name}</span>${L.length
+        ? L.map(x => `<a href="${x.url}" target="_blank" rel="noopener">${x.label}</a> <span class="meta">${x.mb} MB</span>`).join(" ")
+          + `<span class="meta">${t ? `frames t = ${t[0]}–${t[1]} · ` : ""}rendered ${made}</span>`
+        : `<span class="muted">not rendered yet</span>`}</div>`);
+    }
+  }
+  const byDt = {};
+  for (const [m, M] of MS) { const v = Math.max(...Object.values(M.frame_dt || { x: 1 })); (byDt[v] = byDt[v] || []).push(m); }
+  const cad = Object.entries(byDt).map(([v, ms]) => `every ${v === "1" ? "code time unit" : `${v} code time units`} for ${ms.join(" and ")}`).join(", ");
+  document.getElementById("movies").innerHTML = mv.join("") + `<p class="note">Rendered by the postproc job after every 24-hour job segment (all frames redrawn), one frame per prim dump: ${cad}. Served from tigress-web, where this list is refreshed with the report.</p>`;
+  document.getElementById("updated").textContent = `Updated ${new Date(D.updated).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}`;
+}
+
+function renderControls(D) {
+  if (!D.models[V.m]) V.m = Object.keys(D.models)[0];
+  modelButtons("slc-model", D);
+  const fg = document.getElementById("slc-field");
+  fg.innerHTML = FGROUPS.map(([g, ks]) => `<span><span class="gl">${g}</span><span class="seg" role="group" aria-label="${g} fields">${ks.map(k => `<button type="button" data-f="${k}" aria-pressed="${k === V.f}">${FLD[k].label}</button>`).join("")}</span></span>`).join("");
+  fg.querySelectorAll("button").forEach(b => b.onclick = () => { V.f = b.dataset.f; save(); fg.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(D); });
+  const M = D.models[V.m], sel = document.getElementById("slc-time");
+  if (V.t == null || !M.times.includes(V.t)) V.t = M.times[M.times.length - 1];
+  const last = M.times[M.times.length - 1];
+  sel.innerHTML = M.times.slice().reverse().map(t => `<option value="${t}" ${t === V.t ? "selected" : ""}>t = ${t}${t === M.t0 ? " (restart)" : t === last ? " (latest)" : ""}</option>`).join("");
+  sel.onchange = () => { V.t = +sel.value; draw(D); };
+  const step = d => { const i = M.times.indexOf(V.t) + d; if (i >= 0 && i < M.times.length) { V.t = M.times[i]; sel.value = V.t; draw(D); } };
+  document.getElementById("slc-prev").onclick = () => step(-1);
+  document.getElementById("slc-next").onclick = () => step(1);
+  const z = (M.zcrop || D.zcrop) / 1000, box = M.box || 512, xf = box - (M.res || 8) / 2;
+  document.getElementById("slc-heads").innerHTML = `<span>Midplane, z = 0<br><span class="muted">x →, y ↑ (±${box} pc)</span></span><span></span><span>Inner x face<br><span class="muted">y →, z ↑ (±${z} kpc)</span></span><span></span><span>x = 0</span><span></span><span>Outer x face</span>`;
+  document.getElementById("slc-note").innerHTML = `Inner and outer faces are the first and last cell columns in x (x = ∓${xf} pc); the outer face matches the inner one after a shift of qΩL_x t in y. Midplane and x = 0 average the two cells on either side of the plane. Color scales are fixed across models, runs and times. The CR flux components F<sub>c,x</sub>, F<sub>c,y</sub> and F<sub>c,z</sub> (positive toward +x, +y, +z) use a symmetric log scale, linear within ±10<sup>${Math.round(Math.log10(D.symlog_f0))}</sup> erg cm⁻² s⁻¹; F<sub>c,y</sub> is in the local frame of each side, as the code stores it. σ<sub>∥</sub> is the diffusive opacity along the field (v<sub>max</sub>/κ<sub>∥</sub>, shown as 1/κ<sub>∥</sub>); streaming is not included. New times appear every ${D.dt} code units once a rerun has written that snapshot.`;
+  draw(D);
+}
+
+// a bar of about a quarter of the box width on the midplane panel and the inner-face panel
+// (sprite px: midplane 512 px = 2 box, y-z panels 256 px = 2 box, panels start at 0 and 518 of 1298)
+function scaleBars(M) {
+  const box = M.box || 512, want = box / 2, p = 10 ** Math.floor(Math.log10(want));
+  const L = [5, 2.5, 2, 1].map(x => x * p).find(x => x <= want);
+  const bar = (x0, px) => `<div class="sbar" style="left:${(100 * (x0 + 10) / 1298).toFixed(3)}%;width:${(100 * px * L / (2 * box) / 1298).toFixed(3)}%"><span>${L} pc</span></div>`;
+  return bar(0, 512) + bar(518, 256);
+}
+
+function draw(D) {
+  const M = D.models[V.m];
+  const prev = document.getElementById("slc-prev"), next = document.getElementById("slc-next"), i = M.times.indexOf(V.t);
+  prev.disabled = i <= 0; next.disabled = i < 0 || i >= M.times.length - 1;
+  const f = D.fields[V.f];
+  document.getElementById("slc-cbar").innerHTML = `<span>${FLD[V.f].label} [${FLD[V.f].unit}]</span><span><span class="ramp" style="display:block;background:linear-gradient(90deg,${f.stops.join(",")})"></span><span class="ends">${f.ends.map(e => `<span>${e}</span>`).join("")}</span></span>`;
+  const have = M.avail[String(V.t)] || [], isT0 = V.t === M.t0;
+  const html = [];
+  if (isT0) html.push(`<div class="srow"><span></span><div><span class="badge">Restart state</span> <span class="muted" style="font-size:13px">The reruns start here; their first snapshots come at t = ${M.t0 + D.dt}.</span></div></div>`);
+  for (const [g, keys] of GROUPS) {
+    html.push(`<div class="srow"><div class="group">${g}</div><span></span></div>`);
+    for (const k of keys) {
+      const r = M.runs[k];
+      if (isT0 && r.kind === "mortar") continue;
+      const mortar = r.kind === "mortar", name = mortar ? "Mortar" : "Original (remap)";
+      const lab = `<div class="lab"><i class="${mortar ? "" : "dash"}" style="border-color:${css(r.phys === "crmhd" ? "--s-cr" : "--s-mhd")}"></i>${mortar ? `<b>${name}</b>` : name}</div>`;
+      const fi = r.sprite.indexOf(V.f);
+      if (fi < 0) {
+        html.push(`<div class="srow">${lab}<div class="empty">Pure MHD: no cosmic rays.</div></div>`);
+      } else if (have.includes(k)) {
+        // one atlas per time: the runs' sprites stacked in the order of `have`
+        const rows = k2 => M.runs[k2].sprite.length;
+        const start = have.slice(0, have.indexOf(k)).reduce((a, k2) => a + rows(k2), 0);
+        const total = have.reduce((a, k2) => a + rows(k2), 0);
+        const src = `slices/${V.m}_${String(V.t).padStart(4, "0")}.webp?v=${(M.atlas || {})[String(V.t)] || ""}`;
+        html.push(`<div class="srow">${lab}<div class="frame"><img src="${src}" style="transform:translateY(-${(100 * (start + fi) / total).toFixed(4)}%)" alt="${FLD[V.f].name} slices of ${V.m} ${g} ${name} at t = ${V.t}" loading="lazy">${scaleBars(M)}</div></div>`);
+      } else {
+        const why = !mortar && r.last != null && V.t > r.last ? `The original run ends at t = ${r.last}.` : `No snapshot at t = ${V.t} yet.`;
+        html.push(`<div class="srow">${lab}<div class="empty">${why}</div></div>`);
+      }
+    }
+  }
+  document.getElementById("slc-rows").innerHTML = html.join("");
+}
+
+fetch("data.json", { cache: "no-store" }).then(r => r.json()).then(d => { DATA = d; if (!d.models[V.m]) V.m = Object.keys(d.models)[0]; renderRuns(d); renderHistory(d); renderControls(d); })
+  .catch(e => { document.getElementById("runs").innerHTML = `<tr><td class="err">Could not load data.json (${e.message}).</td></tr>`; });
+const redraw = () => DATA && (renderRuns(DATA), renderHistory(DATA), draw(DATA));
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+</script>

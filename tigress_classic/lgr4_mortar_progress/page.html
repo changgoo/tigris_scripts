@@ -1,0 +1,409 @@
+<title>LGR4 Mortar Rerun</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: a run monitor. Status strip first (where is t, how fast, when done), then the job
+   segments, then small multiples of the history against the earlier LGR4 runs. */
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #14171c; --ink-2: #4b525d; --ink-3: #7b828d;
+  --rule: #dfe3e8; --grid: #eceff3; --track: #e4e8ee;
+  --s-mortar: #2a78d6; --s-limiter: #eb6834; --s-split: #1baf7a; --s-4pc: #eda100; --s-orig: #8a909a; --s-mortar1: #8f5fd6; --s-noA: #9c1f6e;
+  --ok: #1f7a3a; --ok-bg: #e3f3e8; --warn: #8a5a00; --warn-bg: #fbf0d9; --bad: #b42318; --bad-bg: #fde7e5;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121418; --panel: #1a1d22; --ink: #eef0f3; --ink-2: #b7bdc6; --ink-3: #8a919b;
+  --rule: #2c3138; --grid: #23272d; --track: #2a2f36;
+  --s-mortar: #3987e5; --s-limiter: #d95926; --s-split: #199e70; --s-4pc: #c98500; --s-orig: #8a909a; --s-mortar1: #9b72e0; --s-noA: #d6609f;
+  --ok: #6fcf8e; --ok-bg: #173323; --warn: #e8b85c; --warn-bg: #3a2d12; --bad: #f2877c; --bad-bg: #3d1c19;
+  color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121418; --panel: #1a1d22; --ink: #eef0f3; --ink-2: #b7bdc6; --ink-3: #8a919b;
+  --rule: #2c3138; --grid: #23272d; --track: #2a2f36;
+  --s-mortar: #3987e5; --s-limiter: #d95926; --s-split: #199e70; --s-4pc: #c98500; --s-orig: #8a909a; --s-mortar1: #9b72e0; --s-noA: #d6609f;
+  --ok: #6fcf8e; --ok-bg: #173323; --warn: #e8b85c; --warn-bg: #3a2d12; --bad: #f2877c; --bad-bg: #3d1c19;
+  color-scheme: dark }
+body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.5; }
+.wrap { max-width: 1160px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 28px; }
+h1 { font-size: 26px; font-weight: 600; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-2); margin: 0 0 12px; }
+.mono, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--ink-3); }
+header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; justify-content: space-between; }
+header .sub { color: var(--ink-2); margin-top: 4px; max-width: 70ch; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+  font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
+.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pill.ok { color: var(--ok); background: var(--ok-bg); }
+.pill.warn { color: var(--warn); background: var(--warn-bg); }
+.pill.bad { color: var(--bad); background: var(--bad-bg); }
+.updated { font-size: 13px; color: var(--ink-3); text-align: right; }
+.panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 18px 20px; }
+/* progress strip */
+.track { position: relative; height: 34px; margin: 6px 0 26px; }
+.track .bar { position: absolute; left: 0; right: 0; top: 12px; height: 10px; background: var(--track); border-radius: 5px; }
+.track .fill { position: absolute; left: 0; top: 12px; height: 10px; background: var(--s-mortar); border-radius: 5px; }
+.track .tick { position: absolute; top: 8px; width: 1px; height: 18px; background: var(--rule); }
+.track .tl { position: absolute; top: 30px; transform: translateX(-50%); font-family: var(--mono); font-size: 11px; color: var(--ink-3); white-space: nowrap; }
+.track .mark { position: absolute; top: 2px; width: 2px; height: 30px; background: var(--bad); }
+.track .ml { position: absolute; top: -16px; transform: translateX(-50%); font-size: 11px; color: var(--bad); white-space: nowrap; }
+.track .m1 { background: var(--s-mortar1); color: var(--s-mortar1); }
+.track .ml.m1 { background: none; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px 24px; }
+.stat dt { font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; }
+.stat dd { margin: 2px 0 0; font-family: var(--mono); font-size: 20px; font-variant-numeric: tabular-nums; }
+.stat dd small { font-size: 12px; color: var(--ink-3); }
+/* config + segments */
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 20px; }
+@media (max-width: 820px) { .two { grid-template-columns: minmax(0, 1fr); } }
+dl.cfg { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: 14px; }
+dl.cfg dt { color: var(--ink-3); }
+dl.cfg dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.tablebox { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th { text-align: left; font-weight: 500; color: var(--ink-3); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; padding: 6px 10px; border-bottom: 1px solid var(--rule); }
+td { padding: 7px 10px; border-bottom: 1px solid var(--grid); font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.st { font-family: var(--sans); }
+/* charts */
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; color: var(--ink-2); margin-bottom: 14px; }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend i { display: inline-block; width: 18px; height: 0; border-top: 2px solid; }
+.legend i.dash { border-top-style: dashed; }
+.legend b { font-weight: 600; color: var(--ink); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
+@media (max-width: 420px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+.chart { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 12px 6px; min-width: 0; position: relative; }
+.chart h3 { margin: 0 4px 2px; font-size: 14px; font-weight: 600; }
+.chart .u { margin: 0 4px 6px; font-size: 12px; color: var(--ink-3); }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart svg text { font-family: var(--mono); font-size: 10.5px; fill: var(--ink-3); }
+.tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px;
+  padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.12); white-space: nowrap; z-index: 2; }
+.tip .r { display: flex; gap: 10px; justify-content: space-between; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.tip .r i { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 5px; }
+.note { font-size: 13px; color: var(--ink-2); max-width: 80ch; }
+details summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
+details[open] summary { margin-bottom: 10px; }
+/* slices */
+.controls { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin-bottom: 14px; }
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.seg button { font: inherit; font-size: 13px; padding: 5px 12px; border: 0; background: var(--panel); color: var(--ink-2); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--rule); }
+.seg button[aria-pressed="true"] { background: var(--s-mortar); color: #fff; }
+select { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); color: var(--ink); }
+.ctl-label { font-size: 12px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; margin-right: 6px; }
+.slices { display: flex; flex-direction: column; gap: 10px; }
+.srow { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 12px; align-items: start; }
+.srow .lab { font-size: 13px; color: var(--ink-2); padding-top: 4px; display: flex; gap: 7px; align-items: flex-start; }
+.srow .lab i { flex: none; width: 14px; height: 0; border-top: 2px solid; margin-top: 9px; }
+.srow .lab i.dash { border-top-style: dashed; }
+.srow .lab b { font-weight: 600; color: var(--ink); }
+.srow .frame { aspect-ratio: 1298 / 512; overflow: hidden; border-radius: 4px; background: var(--track); }
+.srow .frame img { width: 100%; height: auto; display: block; }
+.step { font: inherit; font-size: 13px; padding: 4px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); color: var(--ink-2); cursor: pointer; }
+.step:disabled { opacity: 0.4; cursor: default; }
+.heads { display: grid; grid-template-columns: 512fr 6fr 256fr 6fr 256fr 6fr 256fr; font-size: 12px; color: var(--ink-3); }
+.heads span { min-width: 0; line-height: 1.3; }
+.cbar { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink-3); }
+.cbar .ramp { width: 220px; max-width: 50vw; height: 10px; border-radius: 3px; }
+.cbar .ends { display: flex; justify-content: space-between; width: 220px; max-width: 50vw; font-family: var(--mono); }
+@media (max-width: 640px) { .srow { grid-template-columns: minmax(0, 1fr); gap: 4px; } .heads { font-size: 10.5px; } }
+:focus-visible { outline: 2px solid var(--s-mortar); outline-offset: 2px; }
+.err { color: var(--bad); }
+</style>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1>LGR4 Mortar Rerun</h1>
+      <div class="sub">TIGRESS-classic LGR4, CRMHD at 8 pc, restarted from t = 450 with the mortar split shear face. The first try (no fix A) speckled the outer x face and was stopped at t = 482.12. Both reruns with fix A (the CR shear ghosts’ F<sub>c,y</sub> boosted to the receiving frame, no dual energy), with Zhao, Bai &amp; Ostriker (2026) or symmetric CR HLL speeds, were stopped on Nov 22 at t ≈ 482.</div>
+    </div>
+    <div class="updated"><span id="status" class="pill warn">loading</span><div id="updated">&nbsp;</div></div>
+  </header>
+
+  <section class="panel" aria-labelledby="h-prog">
+    <h2 id="h-prog">Progress</h2>
+    <div class="track" id="track" aria-hidden="true"></div>
+    <dl class="stats" id="stats"></dl>
+    <p class="note muted" id="first"></p>
+  </section>
+
+  <section class="two">
+    <div class="panel">
+      <h2>Setup</h2>
+      <dl class="cfg" id="cfg">
+        <dt>Grid</dt><dd>128 × 128 × 1536 (±512 × ±512 × ±6144 pc), 768 blocks of 32³, 8 nodes</dd>
+        <dt>Start</dt><dd class="mono">tigress_classic_sync/rst/crmhd.00014.rst (t = 450)</dd>
+        <dt>Shear face</dt><dd><span class="mono">shear_scheme = split</span>, <span class="mono">shear_split_emf = mortar</span>, <span class="mono">shear_split_bx = face</span> (default), B1 projected at restart</dd>
+        <dt>CT</dt><dd><span class="mono">ct_method = ctc</span> (the checkpoint used uct_hlld)</dd>
+        <dt>CR flux</dt><dd><span class="mono">hll_speeds = zhao</span> (main) or <span class="mono">symmetric</span>; <span class="mono">shear_ghost_boost = true</span> (fix A)</dd>
+        <dt>Energy</dt><dd>no dual energy (the checkpoint’s dual-energy scalar is skipped at restart)</dd>
+        <dt>Outputs</dt><dd>hst 0.01, prim / parbin / zprof 1, uov 10, rst 10</dd>
+        <dt>Code</dt><dd id="code" class="mono"></dd>
+        <dt>Run dir</dt><dd id="rundir" class="mono"></dd>
+      </dl>
+    </div>
+    <div class="panel">
+      <h2>Job segments</h2>
+      <div class="tablebox"><table id="segs"><thead><tr><th>Run</th><th>Job</th><th>State</th><th>t start</th><th>t end</th><th>Elapsed</th><th>Rate</th></tr></thead><tbody></tbody></table></div>
+      <p class="note" id="segnote">Each segment is a 24 h job that resubmits itself on the wall-time limit; a cancelled job does not.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-slc">
+    <h2 id="h-slc">Slices</h2>
+    <div class="controls">
+      <span><span class="ctl-label">Time</span><button type="button" class="step" id="slc-prev" aria-label="Previous time">←</button> <select id="slc-time" aria-label="Snapshot time"></select> <button type="button" class="step" id="slc-next" aria-label="Next time">→</button></span>
+      <span class="seg" role="group" aria-label="Field" id="slc-field"></span>
+      <span class="cbar" id="slc-cbar"></span>
+    </div>
+    <div class="srow"><span></span><div class="heads" id="slc-heads"></div></div>
+    <div class="slices" id="slc-rows"></div>
+    <p class="note" id="slc-note"></p>
+  </section>
+
+  <section class="panel" aria-labelledby="h-faces" id="faces-sec">
+    <h2 id="h-faces">Shear-face check, t = 460</h2>
+    <p class="note" id="faces-lead"></p>
+    <div class="tablebox"><table id="faces"></table></div>
+    <p class="note muted" id="faces-note"></p>
+  </section>
+
+  <section aria-labelledby="h-phys">
+    <h2 id="h-phys">Disk history, 1-unit averages</h2>
+    <div class="legend" id="legend"></div>
+    <div class="grid" id="phys"></div>
+  </section>
+
+  <section aria-labelledby="h-num">
+    <h2 id="h-num">Numerical health, per cell update</h2>
+    <p class="note">Fractions of cell updates that needed a density floor, a pressure floor, first-order flux correction or the dual energy, and the mass added by floors and ceilings per unit time. Log scale.</p>
+    <div class="grid" id="num"></div>
+  </section>
+
+  <details class="panel">
+    <summary>This run's history as a table</summary>
+    <div class="tablebox"><table id="tbl"></table></div>
+  </details>
+  <p class="note muted">Time in code units (1 = 0.978 Myr). Reference runs: original LGR4 run with the remap shear face (to t = 700); 8 pc remap with the shear-face limiter (t = 450–550); 8 pc split face without the mortar (t = 450–491, stopped by the sink-merge bug); 4 pc remap with the limiter (t = 450–550); the first try of the mortar run with the pieces’ normal field from the y-reconstruction (shear_split_bx = recon, job 54384, cancelled for the new build); the mortar run without fix A (job 55023, stopped at the outer-face speckle). The A+B, A+B+C and pure-MHD tests ran t = 450–460 only and appear in the slices at t = 460. Energies in code units.</p>
+</div>
+
+<script>
+const T0 = 450, TL = 700;
+const SER = [
+  { k: "orig", name: "Original (remap)", color: "--s-orig", dash: "4 3", w: 1.5 },
+  { k: "limiter", name: "8 pc remap + limiter", color: "--s-limiter", w: 1.5 },
+  { k: "split", name: "8 pc split", color: "--s-split", w: 1.5 },
+  { k: "4pc", name: "4 pc remap + limiter", color: "--s-4pc", w: 1.5 },
+  { k: "mortar1", name: "8 pc mortar, first try (bx = recon)", color: "--s-mortar1", dash: "2 2", w: 1.5 },
+  { k: "mortar", name: "8 pc mortar, no fix A", color: "--s-noA", w: 1.5 },
+  { k: "Asym", name: "Mortar + A, symmetric speeds", color: "--s-mortar", dash: "6 3", w: 1.8 },
+  { k: "A", name: "Mortar + A, zhao speeds", color: "--s-mortar", w: 2.5 },
+  { k: "AB", name: "A + B (450–460)", color: "--ink-3", w: 1.5 },
+  { k: "ABC", name: "A + B + C (450–460)", color: "--ink-3", w: 1.5 },
+  { k: "mhdm", name: "Pure MHD, mortar (450–460)", color: "--ink-3", dash: "2 2", w: 1.5 },
+  { k: "mhdr", name: "Pure MHD, remap (colleague)", color: "--ink-3", dash: "2 2", w: 1.5 },
+];
+const PHYS = [
+  { k: "Sgas", t: "Gas surface density", u: "Σgas  [M☉ pc⁻²]" },
+  { k: "Ssfr", t: "Star formation rate", u: "ΣSFR (10 Myr)  [M☉ kpc⁻² yr⁻¹]" },
+  { k: "outflow", t: "Net mass outflow", u: "through z = ±6 kpc  [M☉ kpc⁻² yr⁻¹]" },
+  { k: "ME", t: "Magnetic energy", u: "code units" },
+  { k: "Ec", t: "Cosmic-ray energy", u: "code units" },
+  { k: "KE", t: "Kinetic energy", u: "code units" },
+];
+const NUM = [
+  { k: "nfofc", t: "First-order flux correction", u: "fraction of cell updates" },
+  { k: "nbad_p", t: "Pressure floor", u: "fraction of cell updates" },
+  { k: "nbad_d", t: "Density floor", u: "fraction of cell updates" },
+  { k: "ndual", t: "Dual energy used", u: "fraction of cell updates" },
+  { k: "mceil", t: "Mass added (all)", u: "per unit time, / total gas mass" },
+  { k: "dm_floor", t: "Mass added by density floor", u: "per unit time, / total gas mass" },
+];
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const fmt = (x, d = 3) => x == null || !isFinite(x) ? "–" : (Math.abs(x) >= 1e4 || (Math.abs(x) < 1e-2 && x !== 0)) ? x.toExponential(d - 1) : (+x.toPrecision(d)).toString();
+const el = (tag, attrs = {}, kids = []) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [a, v] of Object.entries(attrs)) e.setAttribute(a, v); kids.forEach(c => e.appendChild(c)); return e; };
+
+function niceTicks(lo, hi, n = 4) {
+  const span = hi - lo || Math.abs(hi) || 1, step0 = span / n, mag = 10 ** Math.floor(Math.log10(step0));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => span / s <= n + 0.5);
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(+v.toPrecision(10));
+  return out;
+}
+
+function chart(host, spec, data, log) {
+  const box = document.createElement("div"); box.className = "chart";
+  box.innerHTML = `<h3>${spec.t}</h3><div class="u">${spec.u}</div>`;
+  host.appendChild(box);
+  const W = 340, H = 190, L = 48, R = 10, T = 8, B = 24;
+  const lines = SER.map(s => {
+    const d = data[s.k]; if (!d || !d[spec.k]) return null;
+    const pts = d.t.map((t, i) => [t, d[spec.k][i]]).filter(p => p[1] != null && isFinite(p[1]) && (!log || p[1] > 0));
+    return pts.length ? { s, pts } : null;
+  }).filter(Boolean);
+  const ys = lines.flatMap(l => l.pts.map(p => p[1]));
+  if (!ys.length) { box.insertAdjacentHTML("beforeend", `<p class="note muted">No data yet.</p>`); return; }
+  let lo = Math.min(...ys), hi = Math.max(...ys);
+  let ty;
+  if (log) { lo = Math.floor(Math.log10(lo)); hi = Math.ceil(Math.log10(hi)); if (hi === lo) hi = lo + 1; ty = []; for (let e = lo; e <= hi; e++) ty.push(e); }
+  else { const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1; lo = Math.max(0, lo - pad) === 0 && lo >= 0 ? 0 : lo - pad; hi += pad; ty = niceTicks(lo, hi); lo = Math.min(lo, ty[0]); hi = Math.max(hi, ty[ty.length - 1]); }
+  const X = t => L + (t - T0) / (TL - T0) * (W - L - R);
+  const Y = v => { const u = log ? Math.log10(v) : v; return T + (1 - (u - lo) / (hi - lo)) * (H - T - B); };
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${spec.t} versus time` });
+  ty.forEach(v => {
+    const y = T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+    svg.appendChild(el("line", { x1: L, x2: W - R, y1: y, y2: y, stroke: css("--grid"), "stroke-width": 1 }));
+    const tx = el("text", { x: L - 6, y: y + 3.5, "text-anchor": "end" }); tx.textContent = log ? `1e${v}` : fmt(v, 3); svg.appendChild(tx);
+  });
+  [450, 500, 550, 600, 650, 700].forEach(t => {
+    const tx = el("text", { x: X(t), y: H - 6, "text-anchor": "middle" }); tx.textContent = t; svg.appendChild(tx);
+  });
+  svg.appendChild(el("line", { x1: L, x2: W - R, y1: H - B, y2: H - B, stroke: css("--rule"), "stroke-width": 1 }));
+  for (const { s, pts } of lines) {
+    const d = pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join("");
+    const a = { d, fill: "none", stroke: css(s.color), "stroke-width": s.w, "stroke-linejoin": "round", "stroke-linecap": "round" };
+    if (s.dash) a["stroke-dasharray"] = s.dash;
+    svg.appendChild(el("path", a));
+    if (s.k === "A") { const p = pts[pts.length - 1]; svg.appendChild(el("circle", { cx: X(p[0]), cy: Y(p[1]), r: 3.5, fill: css(s.color), stroke: css("--panel"), "stroke-width": 2 })); }
+  }
+  const cross = el("line", { y1: T, y2: H - B, stroke: css("--ink-3"), "stroke-width": 1, "stroke-dasharray": "2 2", visibility: "hidden" });
+  svg.appendChild(cross);
+  const hit = el("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent" });
+  svg.appendChild(hit);
+  box.appendChild(svg);
+  const tip = document.createElement("div"); tip.className = "tip"; tip.hidden = true; box.appendChild(tip);
+  const move = ev => {
+    const r = svg.getBoundingClientRect(), sx = (ev.clientX - r.left) / r.width * W;
+    const t = Math.round(T0 + (sx - L) / (W - L - R) * (TL - T0) - 0.5) + 0.5;
+    if (t < T0 || t > TL) return;
+    const rows = lines.map(({ s, pts }) => { const p = pts.find(q => Math.abs(q[0] - t) < 0.01); return p ? `<div class="r"><span><i style="background:${css(s.color)}"></i>${s.name}</span><span>${fmt(p[1], 4)}</span></div>` : ""; }).join("");
+    if (!rows) { tip.hidden = true; cross.setAttribute("visibility", "hidden"); return; }
+    cross.setAttribute("x1", X(t)); cross.setAttribute("x2", X(t)); cross.setAttribute("visibility", "visible");
+    tip.innerHTML = `<div class="muted" style="margin-bottom:3px">t = ${t}</div>${rows}`; tip.hidden = false;
+    const bx = box.getBoundingClientRect(), tw = tip.offsetWidth;
+    let left = ev.clientX - bx.left + 12; if (left + tw > bx.width - 4) left = ev.clientX - bx.left - tw - 12;
+    tip.style.left = Math.max(4, left) + "px"; tip.style.top = (ev.clientY - bx.top + 12) + "px";
+  };
+  hit.addEventListener("pointermove", move);
+  hit.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); });
+}
+
+function hoursOf(el) { const m = /(?:(\d+)-)?(\d+):(\d+):(\d+)/.exec(el || ""); return m ? (+(m[1] || 0)) * 24 + +m[2] + m[3] / 60 + m[4] / 3600 : null; }
+
+function render(D) {
+  const st = D.status || "unknown";
+  const pill = document.getElementById("status");
+  pill.textContent = st === "RUNNING" ? "running" : st === "PENDING" ? "queued" : st === "COMPLETED" && D.run.t >= D.run.tlim - 0.01 ? "finished" : st.startsWith("CANCELLED") ? "stopped" : st.toLowerCase();
+  pill.className = "pill " + (st === "RUNNING" || (st === "COMPLETED" && D.run.t >= D.run.tlim - 0.01) ? "ok" : st === "PENDING" || st.startsWith("CANCELLED") ? "warn" : "bad");
+  const up = new Date(D.updated);
+  document.getElementById("updated").textContent = "Updated " + up.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  document.getElementById("code").textContent = `${D.run.branch} @ ${D.run.commit}`;
+  document.getElementById("rundir").textContent = D.run.dir;
+
+  const tr = document.getElementById("track"), pct = t => ((t - T0) / (TL - T0) * 100);
+  let h = `<div class="bar"></div><div class="fill" style="width:${pct(D.run.t).toFixed(2)}%"></div>`;
+  for (let t = 450; t <= 700; t += 50) h += `<div class="tick" style="left:${pct(t)}%"></div><div class="tl" style="left:${pct(t)}%">${t}</div>`;
+  h += `<div class="mark" style="left:${pct(491.33)}%"></div><div class="ml" style="left:${pct(491.33)}%">old crash 491.33</div>`;
+  const nA = D.prod && D.prod.mortar;
+  if (nA) h += `<div class="mark" title="no fix A, stopped at ${nA.t.toFixed(2)}" style="left:${pct(nA.t)}%;background:${css("--s-noA")}"></div>`;
+  if (D.first) h += `<div class="mark m1" style="left:${pct(D.first.t1)}%"></div><div class="ml m1" style="left:${pct(D.first.t1)}%">first try ${D.first.t1.toFixed(2)}</div>`;
+  tr.innerHTML = h;
+  const last = (D.segments || []).filter(s => s.t1).slice(-1)[0] || {};
+  const eta = D.eta_h ? new Date(up.getTime() + D.eta_h * 3.6e6) : null;
+  const cost = D.cost && D.cost.mortar && D.cost.split ? (D.cost.mortar / D.cost.split - 1) * 100 : null;
+  const S = [
+    ["Time", `${D.run.t.toFixed(2)} <small>/ ${D.run.tlim}</small>`],
+    ["Done", `${pct(D.run.t).toFixed(1)}<small> %</small>`],
+    ["Cycle", last.cycle ? last.cycle.toLocaleString() : "–"],
+    ["dt", last.dt ? last.dt.toExponential(2) : "–"],
+    ["Rate", D.rate ? `${D.rate.toFixed(2)} <small>per wall h</small>` : "–"],
+    ["Symmetric run", D.prod && D.prod.Asym ? `${D.prod.Asym.t.toFixed(2)} <small>${D.prod.Asym.status.startsWith("CANCELLED") ? "stopped" : D.prod.Asym.status.toLowerCase()}</small>` : "–"],
+    ["Finish (est.)", eta ? eta.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "–"],
+    ["Cost per cycle", cost == null ? "–" : `${cost > 0 ? "+" : ""}${cost.toFixed(1)}<small> % vs split</small>`],
+  ];
+  document.getElementById("stats").innerHTML = S.map(([k, v]) => `<div class="stat"><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+  const F = D.first;
+  if (F) {
+    const fh = hoursOf(F.elapsed), fc = F.cost && F.cost_split ? (F.cost / F.cost_split - 1) * 100 : null;
+    document.getElementById("first").innerHTML = `<b>First try</b> (job ${F.job}, <span class="mono">shear_split_bx = recon</span>, ${F.commit}): t = ${F.t0.toFixed(2)} → <b>${F.t1.toFixed(2)}</b> in ${F.elapsed} (${((F.t1 - F.t0) / fh).toFixed(2)} per wall h), cycle ${F.cycle.toLocaleString()}, dt ${F.dt.toExponential(2)}${fc == null ? "" : `, cost per cycle ${fc > 0 ? "+" : ""}${fc.toFixed(1)} % vs split`}. Running without errors when ${F.state.toLowerCase()} at ${F.end.replace("T", " ")} to restart with the new build; shown as the dashed purple line and in the slices.`;
+  }
+
+  const tb = document.querySelector("#segs tbody");
+  tb.innerHTML = (D.segments || []).map(s => {
+    const hr = hoursOf(s.elapsed), rate = s.t0 != null && s.t1 != null && hr > 0.5 ? ((s.t1 - s.t0) / hr).toFixed(2) : "–";
+    const rn = (SER.find(x => x.k === s.run) || {}).name || s.run || "–";
+    const stt = (s.state || "–").startsWith("CANCELLED") ? "stopped" : (s.state || "–").toLowerCase();
+    return `<tr><td class="st">${rn}</td><td>${s.job || "–"}</td><td class="st">${stt}</td><td>${s.t0 != null ? s.t0.toFixed(2) : "–"}</td><td>${s.t1 != null ? s.t1.toFixed(2) : "–"}</td><td>${s.elapsed || "–"}</td><td>${rate}</td></tr>`;
+  }).join("");
+
+  document.getElementById("legend").innerHTML = SER.slice().reverse().map(s => {
+    const has = D.series[s.k] && D.series[s.k].t && D.series[s.k].t.length;
+    return has ? `<span><i class="${s.dash ? "dash" : ""}" style="border-color:${css(s.color)};${s.k === "A" ? "border-top-width:3px" : ""}"></i>${s.k === "A" ? `<b>${s.name}</b>` : s.name}</span>` : "";
+  }).join("");
+  const ph = document.getElementById("phys"), nm = document.getElementById("num");
+  ph.innerHTML = ""; nm.innerHTML = "";
+  PHYS.forEach(p => chart(ph, p, D.series, false));
+  NUM.forEach(p => chart(nm, p, D.series, true));
+
+  const m = D.series.mortar || { t: [] }, cols = ["t", ...PHYS.map(p => p.k), ...NUM.map(p => p.k)];
+  document.getElementById("tbl").innerHTML = `<thead><tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>` +
+    m.t.map((_, i) => `<tr>${cols.map(c => `<td>${fmt(m[c] ? m[c][i] : null, 4)}</td>`).join("")}</tr>`).reverse().join("") + "</tbody>";
+}
+
+const FLD = { nH: { name: "n_H", label: "n<sub>H</sub>", unit: "cm⁻³" }, T: { name: "T", label: "T", unit: "K" }, Bx: { name: "B_x", label: "B<sub>x</sub>", unit: "μG" } };
+let SLC = { t: null, f: "nH" };
+function renderSlices(D) {
+  const S = D.slices; const sel = document.getElementById("slc-time");
+  if (!S || !S.times || !S.times.length) { document.getElementById("slc-rows").innerHTML = `<p class="note muted">No snapshots yet.</p>`; return; }
+  if (SLC.t == null || !S.times.includes(SLC.t)) SLC.t = S.times[S.times.length - 1];
+  sel.innerHTML = S.times.slice().reverse().map(t => `<option value="${t}" ${t === SLC.t ? "selected" : ""}>t = ${t}${t === S.times[S.times.length - 1] ? " (latest)" : ""}</option>`).join("");
+  sel.onchange = () => { SLC.t = +sel.value; drawSlices(D); };
+  const step = d => { const i = S.times.indexOf(SLC.t) + d; if (i >= 0 && i < S.times.length) { SLC.t = S.times[i]; sel.value = SLC.t; drawSlices(D); } };
+  document.getElementById("slc-prev").onclick = () => step(-1);
+  document.getElementById("slc-next").onclick = () => step(1);
+  const fg = document.getElementById("slc-field");
+  fg.innerHTML = Object.entries(FLD).map(([k, v]) => `<button type="button" data-f="${k}" aria-pressed="${k === SLC.f}">${v.label}</button>`).join("");
+  fg.querySelectorAll("button").forEach(b => b.onclick = () => { SLC.f = b.dataset.f; fg.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); drawSlices(D); });
+  const z = S.zcrop / 1000;
+  document.getElementById("slc-heads").innerHTML = `<span>Midplane, z = 0<br><span class="muted">x →, y ↑ (±512 pc)</span></span><span></span><span>Inner x face<br><span class="muted">y →, z ↑ (±${z} kpc)</span></span><span></span><span>x = 0</span><span></span><span>Outer x face</span>`;
+  document.getElementById("slc-note").textContent = `Inner and outer faces are the first and last cell columns in x (x = ∓508 pc at 8 pc, ∓510 pc at 4 pc); the outer face matches the inner one after a shift of qΩL_x t in y. Midplane and x = 0 average the two cells on either side of the plane. Fixed color scales across runs and times.`;
+  drawSlices(D);
+}
+function drawSlices(D) {
+  if (!D.slices || !D.slices.times || !D.slices.times.length || SLC.t == null) return;
+  const S = D.slices, f = S.fields[SLC.f], labs = S.runs[String(SLC.t)] || [];
+  const ticks = f.log ? `10<sup>${f.lo}</sup>` : `${f.lo}`, tickhi = f.log ? `10<sup>${f.hi}</sup>` : `+${f.hi}`;
+  document.getElementById("slc-cbar").innerHTML = `<span>${FLD[SLC.f].label} [${FLD[SLC.f].unit}]</span><span><span class="ramp" style="display:block;background:linear-gradient(90deg,${f.stops.join(",")})"></span><span class="ends"><span>${ticks}</span><span>${f.log ? "" : "0"}</span><span>${tickhi}</span></span></span>`;
+  const order = ["A", "Asym", "AB", "ABC", "mortar", "mhdm", "mhdr", "mortar1", "limiter", "split", "4pc", "orig"];
+  document.getElementById("slc-rows").innerHTML = order.filter(k => labs.includes(k)).map(k => {
+    const s = SER.find(x => x.k === k);
+    const src = `slices/${k}_${String(SLC.t).padStart(4, "0")}.webp`, fi = S.sprite.indexOf(SLC.f);
+    return `<div class="srow"><div class="lab"><i class="${s.dash ? "dash" : ""}" style="border-color:${css(s.color)}"></i>${k === "A" ? `<b>${s.name}</b>` : s.name}</div><div class="frame"><img src="${src}" style="transform:translateY(-${(100 * fi / S.sprite.length).toFixed(4)}%)" alt="${FLD[SLC.f].name} slices of ${s.name} at t = ${SLC.t}" loading="lazy"></div></div>`;
+  }).join("");
+}
+
+function renderFaces(D) {
+  const F = D.faces, sec = document.getElementById("faces-sec");
+  if (!F || !F.rows) { sec.hidden = true; return; }
+  const pc = x => x == null ? "–" : (100 * x).toFixed(1) + " %";
+  const order = ["A", "Asym", "AB", "ABC", "mortar", "mhdm", "mhdr"];
+  const rows = order.map(k => F.rows.find(r => r.k === k)).filter(Boolean);
+  document.getElementById("faces-lead").innerHTML = `Fix A cuts first-order flux correction (FOFC) in the outer face column from 71 % to 8 % of cells, and B and C change nothing. Pure MHD with the mortar has no outer-face excess (4.7 % against 4.3 % inside), so the leftover factor of about 3 comes from the CR side.`;
+  document.getElementById("faces").innerHTML = `<thead><tr><th>Run</th><th>FOFC inner face</th><th>FOFC interior</th><th>FOFC outer face</th><th>Outer ÷ interior</th><th>T outer ÷ T next</th><th>Speckle outer</th><th>Speckle inner</th></tr></thead><tbody>` +
+    rows.map(r => {
+      const s = SER.find(x => x.k === r.k), ratio = r.fofc_ie / r.fofc_mid;
+      return `<tr><td class="st">${r.k === "A" ? `<b>${s.name}</b>` : s.name}</td><td>${pc(r.fofc_i0)}</td><td>${pc(r.fofc_mid)}</td><td>${pc(r.fofc_ie)}</td><td${ratio > 2 ? ` style="color:var(--bad)"` : ""}>${ratio.toFixed(1)}</td><td>${r.Tratio_out.toFixed(3)}</td><td>${pc(r.speck_out)}</td><td>${pc(r.speck_in)}</td></tr>`;
+    }).join("") + "</tbody>";
+  document.getElementById("faces-note").textContent = `FOFC: fraction of cells in the first column (inner face), a middle column (interior) and the last column (outer face) where FOFC fired between t = 450 and 460; for the colleague’s run, whose counter has run since t ≈ 100, the difference of its t = 450 and 460 outputs. T outer ÷ T next: median ratio of P/ρ in the last column to its neighbour’s. Speckle: fraction of face cells whose P/ρ is below 0.7 times their neighbour’s, for 300 pc < |z| < 1 kpc. The pure-MHD runs differ in physics, so compare their outer face to their own interior, not to the CR runs. Slices of every run at t = 460 are in the viewer above.`;
+}
+
+let DATA = null;
+fetch("data.json", { cache: "no-store" }).then(r => r.json()).then(d => { DATA = d; render(d); renderSlices(d); renderFaces(d); })
+  .catch(e => { document.getElementById("stats").innerHTML = `<p class="err">Could not load data.json (${e.message}).</p>`; });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => DATA && (render(DATA), drawSlices(DATA)));
+new MutationObserver(() => DATA && (render(DATA), drawSlices(DATA))).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+</script>
