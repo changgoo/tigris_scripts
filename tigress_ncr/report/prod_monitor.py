@@ -41,14 +41,22 @@ RUNS = [
     # CRMHD: 16 pc to t = 200; its t = 100 restart file (t100/) is refined to 8 pc with tigris_tools
     dict(key="crmhd", label="CRMHD 16 pc", name="crmhd-ncr-16pc", job="crncr-16pc",
          box="1024 × 1024 × 12288 pc", grid="64 × 64 × 768", nodes=1, tlim=200.0),
+    # CRMHD 8 pc: the 16 pc t = 150 restart file (00014) refined with tigris_tools, to t = 500
+    dict(key="crmhd8", label="CRMHD 8 pc", name="crmhd-ncr-8pc-t150", job="crncr-8pc",
+         box="1024 × 1024 × 12288 pc", grid="128 × 128 × 1536", nodes=8,
+         hst_header="crmhd-ncr-16pc"),   # its history files have no header line
 ]
 MOVIES = [("snapshot_ncr", "Projections and slices"), ("ncr_slices", "x–z slices")]
 RATE_WINDOW_H = 6.0              # wall hours for the current speed
 
 
 # ---------------------------------------------------------------------------------------
-def load_hst(path):
+def load_hst(path, header_path=None):
+    """header_path: a file with the same columns whose header to use when path has none
+    (a run started from a restart file writes its history without a header)."""
     names = header_names(path)
+    if not names and header_path and os.path.exists(header_path):
+        names = header_names(header_path)
     rows = [r for r in load_rows(path) if names and len(r) == len(names)]
     if not rows:
         return None
@@ -96,6 +104,7 @@ def job_state(jobname):
     a = sh(["sacct", "-n", "-X", "-P", "--name", jobname, "-S", "2026-12-02",
             "-o", "JobID,State,Elapsed,End,ExitCode"]).split("\n")
     a = [l.split("|") for l in a if l.strip()]
+    a.sort(key=lambda l: l[3])          # by end time: job ids do not follow start order
     if a:
         jid, st, el, end, ex = a[-1]
         return dict(id=jid, state=st.split()[0].lower(), elapsed=el, left="",
@@ -165,8 +174,59 @@ def bin_series(t, ys, nbin=700):
 
 # Top-level timers of the loop_time output, in plotting (stacking) order; their sum falls
 # short of All by the untimed rest (NewDt, AMR, particle IDs, output, ...), shown as other.
-PERF_TASKS = ["TimeIntegratorTaskList", "SelfGravity", "RayT", "Photchem", "OpSplit",
-              "Userwork"]
+# CRIntegrator is not a loop_time timer: it is the CR share of TimeIntegratorTaskList,
+# from the per-task times of task_time.txt (see split_cr), and TimeIntegratorTaskList
+# then holds the MHD rest.
+PERF_TASKS = ["TimeIntegratorTaskList", "CRIntegrator", "SelfGravity", "RayT", "Photchem",
+              "OpSplit", "Userwork"]
+
+
+def cr_task_fraction(path):
+    """CR share of the TimeIntegrator task list, by cycle, from <PID>.task_time.txt.
+
+    Each record (every ncycle_out_timing cycles) gives the compute time of every task,
+    summed over the MeshBlocks; the CR tasks are the ones with CR in their name
+    (CalculateCRFlux, IntegrateCR, AddSourceTermsCR, CROpacity, the CR sends and
+    boundaries). Returns (ncycle, fraction) or None when the file has no CR task."""
+    if not os.path.exists(path):
+        return None
+    ncyc, frac = [], []
+    cur = None
+    with open(path) as f:
+        for line in f:
+            if line.startswith("#"):
+                if cur and cur[1] > 0:
+                    ncyc.append(cur[0]); frac.append(cur[2] / cur[1])
+                m = re.match(r"# ncycle=(\d+), TaskList=TimeIntegrator,", line)
+                cur = [int(m.group(1)), 0.0, 0.0] if m else None
+            elif cur is not None:
+                m = re.match(r"\s*(\w+), time=([^,]+),", line)
+                if m:
+                    v = float(m.group(2))
+                    cur[1] += v
+                    if "CR" in m.group(1):
+                        cur[2] += v
+    if cur and cur[1] > 0:
+        ncyc.append(cur[0]); frac.append(cur[2] / cur[1])
+    if not ncyc or max(frac) == 0:
+        return None
+    ncyc, frac = np.array(ncyc, float), np.array(frac)
+    keep = later_wins(ncyc)
+    return ncyc[keep], frac[keep]
+
+
+def split_cr(lt, crf):
+    """Split the TimeIntegratorTaskList column of lt into MHD and CRIntegrator in place.
+
+    The task times exclude the waiting inside the task list, so the wall time of the
+    list is shared out in proportion to compute time."""
+    if crf is None or "TimeIntegratorTaskList" not in lt:
+        return
+    fr = np.interp(lt["ncycle"], crf[0], crf[1], left=np.nan, right=crf[1][-1])
+    fr = np.where(np.isfinite(fr), fr, np.nanmean(crf[1]))
+    ti = lt["TimeIntegratorTaskList"]
+    lt["CRIntegrator"] = ti * fr
+    lt["TimeIntegratorTaskList"] = ti * (1 - fr)
 
 
 def perf_series(lt, nbin=100):
@@ -231,10 +291,11 @@ def series(h, ph, cr):
     return s
 
 
-def load_phases(rundir, t):
+def load_phases(rundir, t, hdrdir=None):
     out = []
     for k in range(len(PHASES)):
-        hp = load_hst(f"{rundir}/{PID}.hst.phase{k+1}") \
+        hp = load_hst(f"{rundir}/{PID}.hst.phase{k+1}",
+                      hdrdir and f"{hdrdir}/{PID}.hst.phase{k+1}") \
             if os.path.exists(f"{rundir}/{PID}.hst.phase{k+1}") else None
         out.append(np.interp(t, hp["time"], hp["mass"]) if hp else None)
     return out
@@ -280,6 +341,7 @@ def run_report(run, suffix, img_dir, public_dir):
     lt_path = f"{rundir}/{PID}.loop_time.txt"
     if os.path.exists(lt_path):
         lt = load_loop_time(lt_path)
+        split_cr(lt, cr_task_fraction(f"{rundir}/{PID}.task_time.txt"))
         if len(lt.get("time", [])) > 1:
             dn = np.diff(lt["ncycle"], prepend=0)
             wall = np.cumsum(lt["All"] / lt["Nblocks"] * dn) / 3600     # hours
@@ -292,8 +354,7 @@ def run_report(run, suffix, img_dir, public_dir):
             if rate > 0 and lc:
                 r["eta_days"] = (tlim - lc[1]) * T_MYR / rate
             perf = {}
-            for k in ["TimeIntegratorTaskList", "SelfGravity", "RayT", "Photchem",
-                      "OpSplit", "Userwork"]:
+            for k in PERF_TASKS:
                 if k in lt:
                     perf[k] = float(np.nanmean(lt[k][k0:]) / np.nanmean(lt["All"][k0:]))
             r["perf"] = perf
@@ -304,10 +365,11 @@ def run_report(run, suffix, img_dir, public_dir):
     r["issues"] = health(rundir)
     # history
     hp = f"{rundir}/{PID}.hst"
-    h = load_hst(hp) if os.path.exists(hp) else None
+    hdrdir = f"{BASE}/{run['hst_header']}" if run.get("hst_header") else None
+    h = load_hst(hp, hdrdir and f"{hdrdir}/{PID}.hst") if os.path.exists(hp) else None
     if h is not None and len(h["time"]) > 2:
         cr = "0-Ec" in h
-        s = series(h, load_phases(rundir, h["time"]), cr)
+        s = series(h, load_phases(rundir, h["time"], hdrdir), cr)
         r["hst"] = bin_series(h["time"], s)
         r["now"] = {k: rnd([v[-1]])[0] for k, v in s.items() if v is not None}
         w = h["time"] > h["time"][-1] - 10 / T_MYR        # last 10 Myr
@@ -339,7 +401,7 @@ def run_report(run, suffix, img_dir, public_dir):
 
 
 def build_commit():
-    info = os.path.join(HERE, "..", "stellar", "tigris_ncr_crmhd-fft-icpx-impi-prod.buildinfo")
+    info = os.path.join(HERE, "..", "stellar", "tigris_ncr_crmhd-fft-icpx-prod.buildinfo")
     try:
         for line in open(info):
             if line.startswith("commit:"):
