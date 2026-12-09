@@ -19,7 +19,7 @@
 #
 # Toolchain: built by build_tigress.sh --machine=stellar --cc=<toolchain>; the
 # matching modules come from env.sh. The default is DEFAULT_TOOLCHAIN of env.sh, the
-# benchmarked best for MHD and CRMHD together (see README.md).
+# production choice (icpx + Open MPI since 2026-12-08; see README.md).
 #
 # This is the env.sh version of tigress_ncr_mhd_8pc.slurm (which keeps its fixed icpx +
 # Open MPI modules and tigris_ncr_mhd-fft.exe). Both use the run directory
@@ -37,14 +37,15 @@
 #   env RUNBASE : parent of the run directory [default: /scratch/gpfs/$USER/tigress_ncr]
 #   env WORKTREE   : tigris worktree the exe was built from [default: ncr-prod]
 #   env EXE_SUFFIX : --exe_suffix of the build [default: prod, i.e.
-#                    tigris_ncr_mhd-fft-icpx-impi-prod.exe; EXE_SUFFIX= for no suffix]
+#                    tigris_ncr_mhd-fft-icpx-prod.exe; EXE_SUFFIX= for no suffix]
 #   env STALL_MIN  : minutes without new Athena stdout before the step counts as hung; the
 #                    stack of every rank goes to stall_stacks.<jobid>/ in the run directory,
 #                    the step is killed and the job is not resubmitted [default: 30; 0 = off]
 #   env RESUBMIT   : 0 runs a single segment: no resubmission on the walltime exit [default: 1]
 #   env ATH_WALL   : Athena's walltime soft limit (-t) [default: 23:30:00]
 #   env EXTRA_PARAMS : more runtime parameters, appended on a fresh start
-#   env I_MPI_COLL_INTRANODE : Intel MPI collectives inside a node, shm or pt2pt [default:
+#   env I_MPI_COLL_INTRANODE : Intel MPI only (CC=icpx-impi; Open MPI ignores it): collectives
+#                    inside a node, shm or pt2pt [default:
 #                    pt2pt; the shm path is the suspect of the 4-node collective hangs of
 #                    2026-12-03/04, which the single-node CRMHD run never had]
 #   Debug test (the stellar-debug QOS takes jobs of <= 30 min):
@@ -71,7 +72,7 @@ load_toolchain "$CC" || exit 1
 export I_MPI_COLL_INTRANODE=${I_MPI_COLL_INTRANODE:-pt2pt}  # a resubmitted segment inherits it
 
 # Executable (under $SLURMDIR) and input file
-EXE=tigris_ncr_${physics}-${grav}-${CC}${EXE_SUFFIX:+-$EXE_SUFFIX}.exe  # e.g. tigris_ncr_mhd-fft-icpx-impi.exe
+EXE=tigris_ncr_${physics}-${grav}-${CC}${EXE_SUFFIX:+-$EXE_SUFFIX}.exe  # e.g. tigris_ncr_mhd-fft-icpx.exe
 EXEPATH=${SLURMDIR}/$EXE
 INPUT=${SCRIPTDIR}/athinput.${prob}
 

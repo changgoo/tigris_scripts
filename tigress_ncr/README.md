@@ -21,12 +21,18 @@ rank per block, 4 nodes).
 | machine | CPU (cores/node) | default `--cc` | stack | MHD | CRMHD | jobs | notes |
 |---|---|---|---|---|---|---|---|
 | stellarai-amd | 2x AMD EPYC 9475F, Zen 5 (96) | `gcc-impi` | GCC 14 + Intel MPI 2021.18, `-march=znver5`, fast math, LTO, 512-bit vectors | 0.291 | 0.195 | `tigress_ncr_{mhd,crmhd}_8pc.slurm` | [README](stellarai-amd/README.md) |
-| stellar | 4x Intel Xeon Platinum 8268, Cascade Lake (96) | `icpx-impi` | oneAPI 2024.2 icpx + Intel MPI 2021.13, `-xCASCADELAKE -ipo -fp-model=fast` | 0.749 | 0.431 | `tigress_ncr_{mhd,crmhd}_8pc_tc.slurm` | [README](stellar/README.md) |
+| stellar | 4x Intel Xeon Platinum 8268, Cascade Lake (96) | `icpx` | oneAPI 2024.2 icpx + Open MPI 4.1.6, `-xCASCADELAKE -ipo -fp-model=fast` | 0.749* | 0.431* | `tigress_ncr_{mhd,crmhd}_8pc_tc.slurm` | [README](stellar/README.md) |
 | tiger | 2x Intel Xeon Platinum 8480+, Sapphire Rapids (112; 96 used) | `icpx-impi` | oneAPI 2024.2 icpx + Intel MPI 2021.13, `-xSAPPHIRERAPIDS -ipo -fp-model=fast` | 0.529 | 0.343 | `tigress_ncr_{mhd,crmhd}_8pc.slurm` | [README](tiger/README.md) |
 | anvil | | (legacy) | fixed modules in `build_tigress.sh` | | | | no `env.sh` yet |
 
+\* Stellar times are of the October benchmark build, icpx + Intel MPI with the RMA ray-tracing
+termination counter. Since 2026-12-08 the Stellar default is Open MPI (`icpx`): with the
+production `<ray_tracing>/termination = iallreduce` it is 5-12% faster than Intel MPI on the
+8 pc MHD run at the same simulation time, and the 4-node MHD run hung three times in collectives
+with Intel MPI but not with Open MPI ([stellar/README.md](stellar/README.md)).
+
 An 8 pc run costs 2.1-2.5x fewer node-hours on stellarai-amd than on Stellar (newer cores,
-and ray tracing is 3x faster there). On both machines Intel MPI is clearly faster than
+and ray tracing is 3x faster there). With the RMA termination counter, on both machines Intel MPI is clearly faster than
 Open MPI for MHD, whose cycle is dominated by ray tracing, which is limited by MPI
 point-to-point latency and one-sided progress (4x on stellarai-amd, 1.25x on Stellar). On
 stellarai-amd the Open MPI gap comes from the rank-0 RMA termination counter and disappears
@@ -128,8 +134,8 @@ bash ./build_tigress.sh --machine=<machine> --physics=crmhd --worktree=ncr-cr-co
 bash ./build_tigress.sh --machine=<machine> --physics=mhd   --worktree=ncr-cr-coupling
 ```
 
-For example, on Stellar this produces `stellar/tigris_ncr_crmhd-fft-icpx-impi.exe` and
-`stellar/tigris_ncr_mhd-fft-icpx-impi.exe`. Other options:
+For example, on Stellar this produces `stellar/tigris_ncr_crmhd-fft-icpx.exe` and
+`stellar/tigris_ncr_mhd-fft-icpx.exe`. Other options:
 
 | option | meaning |
 |---|---|
@@ -144,7 +150,7 @@ then writes the toolchain's complete flags (`TC_CXXFLAGS`) into the Makefile in 
 configure's preset flags. Check the result:
 
 ```bash
-cat stellar/tigris_ncr_crmhd-fft-icpx-impi.buildinfo    # commit, dirty files, CXXFLAGS, modules
+cat stellar/tigris_ncr_crmhd-fft-icpx.buildinfo    # commit, dirty files, CXXFLAGS, modules
 ```
 
 Builds of one source tree share its `obj/` directory, so run them one at a time.
@@ -159,7 +165,7 @@ cd "$HOME/tigris_scripts/tigress_ncr/<machine>"
 sbatch tigress_ncr_crmhd_8pc<_tc>.slurm          # fresh start
 sbatch tigress_ncr_crmhd_8pc<_tc>.slurm -r       # restart
 sbatch tigress_ncr_crmhd_8pc<_tc>.slurm -r TAG   # run directory crmhd-ncr-8pc<TAG>
-CC=icpx sbatch tigress_ncr_mhd_8pc<_tc>.slurm -r       # another toolchain (built first)
+CC=icpx-impi sbatch tigress_ncr_mhd_8pc<_tc>.slurm -r  # another toolchain (built first)
 ```
 
 The script names are in the [machine table](#machines). The run directory is

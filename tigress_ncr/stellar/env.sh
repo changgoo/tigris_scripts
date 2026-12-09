@@ -12,7 +12,10 @@
 #   load_toolchain <toolchain>   # loads modules, sets CXX_PRESET and TC_CXXFLAGS
 #
 # Toolchains (MPI-enabled HDF5 1.14.4 and FFTW 3.3.10 modules in every stack).
-# icpx-impi is the default: fastest for both MHD and CRMHD 8 pc runs (see README.md).
+# icpx (Open MPI) is the default since 2026-12-08 (see README.md): with the production
+# ray-tracing termination (iallreduce) it is 5-12% faster than Intel MPI on the 8 pc MHD run,
+# and the 4-node MHD run hung three times in collectives with Intel MPI but never with Open MPI.
+# icpx-impi won the October benchmark, which used the RMA termination counter.
 #   icpx-impi  : oneAPI 2024.2 icpx  + Intel MPI 2021.13
 #   icpx       : oneAPI 2024.2 icpx  + Open MPI 4.1.6   (the stack of the legacy stellar build)
 #   gcc-impi   : GCC 13 (gcc-toolset)+ Intel MPI 2021.13 (gcc-built HDF5)
@@ -45,7 +48,7 @@ MPI_LAUNCH="srun --cpu-bind=cores"
 
 # --- toolchains ---------------------------------------------------------------------
 TOOLCHAINS="icpx-impi icpx gcc-impi gcc"
-DEFAULT_TOOLCHAIN=icpx-impi
+DEFAULT_TOOLCHAIN=icpx
 
 # --- benchmark checkpoints (8 pc, 384 meshblocks) ------------------------------------
 BENCH_DATA=/projects/EOSTRIKE/tigris-benchmark   # shared by Princeton clusters (login nodes)
