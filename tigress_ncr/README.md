@@ -21,19 +21,26 @@ rank per block, 4 nodes).
 | machine | CPU (cores/node) | default `--cc` | stack | MHD | CRMHD | jobs | notes |
 |---|---|---|---|---|---|---|---|
 | stellarai-amd | 2x AMD EPYC 9475F, Zen 5 (96) | `gcc` | GCC 14 + Open MPI 5.0.10, `-march=znver5`, fast math with NaN checks, LTO, 512-bit vectors | 0.276 | 0.186 | `tigress_ncr_{mhd,crmhd}_8pc.slurm` | [README](stellarai-amd/README.md) |
-| stellar | 4x Intel Xeon Platinum 8268, Cascade Lake (96) | `icpx-impi` | oneAPI 2024.2 icpx + Intel MPI 2021.13, `-xCASCADELAKE -ipo -fp-model=fast` | 0.749 | 0.431 | `tigress_ncr_{mhd,crmhd}_8pc_tc.slurm` | [README](stellar/README.md) |
+| stellar | 4x Intel Xeon Platinum 8268, Cascade Lake (96) | `icpx` | oneAPI 2024.2 icpx + Open MPI 4.1.6, `-xCASCADELAKE -ipo -fp-model=fast` | 0.749* | 0.431* | `tigress_ncr_{mhd,crmhd}_8pc_tc.slurm` | [README](stellar/README.md) |
 | tiger | 2x Intel Xeon Platinum 8480+, Sapphire Rapids (112; 96 used) | `icpx-impi` | oneAPI 2024.2 icpx + Intel MPI 2021.13, `-xSAPPHIRERAPIDS -ipo -fp-model=fast` | 0.529 | 0.343 | `tigress_ncr_{mhd,crmhd}_8pc.slurm` | [README](tiger/README.md) |
 | athena (NASA) | 2x AMD EPYC 9745, Zen 5c (256; 384 ranks as 2 x 192) | `gcc` | GCC 14.2 + cray-mpich 8.1.33, `-march=znver5`, fast math with NaN checks, LTO; `FI_MR_CACHE_MONITOR=memhooks` | 0.400 | 0.278 | `tigress_ncr_{mhd,crmhd}_8pc.pbs` | [README](athena/README.md) |
 | anvil | | (legacy) | fixed modules in `build_tigress.sh` | | | | no `env.sh` yet |
+
+\* Stellar times are of the October benchmark build, icpx + Intel MPI with the RMA ray-tracing
+termination counter. Since 2026-12-08 the Stellar default is Open MPI (`icpx`): with the
+production `<ray_tracing>/termination = iallreduce` it is 5-12% faster than Intel MPI on the
+8 pc MHD run at the same simulation time, and the 4-node MHD run hung three times in collectives
+with Intel MPI but not with Open MPI ([stellar/README.md](stellar/README.md)).
 
 An 8 pc run costs 2.3-2.7x fewer node-hours on stellarai-amd than on Stellar (newer cores,
 and ray tracing is 3x faster there). MHD cycles are dominated by ray tracing, which is limited
 by MPI point-to-point latency. With the old rma termination test (a rank-0 `MPI_Fetch_and_op`
 counter), Open MPI was 4x slower than Intel MPI on stellarai-amd and 1.25x on Stellar. Since
 `<ray_tracing>/termination = iallreduce` became the default (`ncr-cr-coupling` PR #348), the gap
-is gone on stellarai-amd ([report](bench/reports/rayt-termination-stellarai-amd.md)); Stellar and
-tiger have not been re-measured. The best compiler differs: GCC on Zen 5, icpx on Cascade Lake,
-where GCC 13 is 2x slower in NCR photochemistry.
+is gone on stellarai-amd ([report](bench/reports/rayt-termination-stellarai-amd.md)), and on
+Stellar Open MPI is now the faster of the two (footnote above); tiger has not been
+re-measured. The best compiler differs: GCC on Zen 5, icpx on Cascade Lake, where GCC 13 is 2x
+slower in NCR photochemistry.
 
 Per node-hour, Athena on 2 nodes is now the cheapest machine: 2.22 (MHD) and 1.54 (CRMHD)
 node-h per 10^4 cycles, against 3.07 and 2.07 on stellarai-amd. That needs
@@ -135,8 +142,8 @@ bash ./build_tigress.sh --machine=<machine> --physics=crmhd --worktree=ncr-cr-co
 bash ./build_tigress.sh --machine=<machine> --physics=mhd   --worktree=ncr-cr-coupling
 ```
 
-For example, on Stellar this produces `stellar/tigris_ncr_crmhd-fft-icpx-impi.exe` and
-`stellar/tigris_ncr_mhd-fft-icpx-impi.exe`. Other options:
+For example, on Stellar this produces `stellar/tigris_ncr_crmhd-fft-icpx.exe` and
+`stellar/tigris_ncr_mhd-fft-icpx.exe`. Other options:
 
 | option | meaning |
 |---|---|
@@ -151,7 +158,7 @@ then writes the toolchain's complete flags (`TC_CXXFLAGS`) into the Makefile in 
 configure's preset flags. Check the result:
 
 ```bash
-cat stellar/tigris_ncr_crmhd-fft-icpx-impi.buildinfo    # commit, dirty files, CXXFLAGS, modules
+cat stellar/tigris_ncr_crmhd-fft-icpx.buildinfo    # commit, dirty files, CXXFLAGS, modules
 ```
 
 Builds of one source tree share its `obj/` directory, so run them one at a time.
@@ -166,7 +173,7 @@ cd "$HOME/tigris_scripts/tigress_ncr/<machine>"
 sbatch tigress_ncr_crmhd_8pc<_tc>.slurm          # fresh start
 sbatch tigress_ncr_crmhd_8pc<_tc>.slurm -r       # restart
 sbatch tigress_ncr_crmhd_8pc<_tc>.slurm -r TAG   # run directory crmhd-ncr-8pc<TAG>
-CC=icpx sbatch tigress_ncr_mhd_8pc<_tc>.slurm -r       # another toolchain (built first)
+CC=icpx-impi sbatch tigress_ncr_mhd_8pc<_tc>.slurm -r  # another toolchain (built first)
 ```
 
 The script names are in the [machine table](#machines). The run directory is

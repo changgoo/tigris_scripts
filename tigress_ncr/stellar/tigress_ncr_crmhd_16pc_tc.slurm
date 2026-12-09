@@ -30,7 +30,7 @@
 #
 # Toolchain: built by build_tigress.sh --machine=stellar --cc=<toolchain>; the
 # matching modules come from env.sh. The default is DEFAULT_TOOLCHAIN of env.sh, the
-# benchmarked best for MHD and CRMHD together (see README.md).
+# production choice (icpx + Open MPI since 2026-12-08; see README.md).
 #
 # Run directory: $RUNBASE/crmhd-ncr-16pc[TAG].
 #
@@ -50,7 +50,7 @@
 #   env RUNBASE : parent of the run directory [default: /scratch/gpfs/$USER/tigress_ncr]
 #   env WORKTREE   : tigris worktree the exe was built from [default: ncr-prod]
 #   env EXE_SUFFIX : --exe_suffix of the build [default: prod, i.e.
-#                    tigris_ncr_crmhd-fft-icpx-impi-prod.exe; EXE_SUFFIX= for no suffix]
+#                    tigris_ncr_crmhd-fft-icpx-prod.exe; EXE_SUFFIX= for no suffix]
 #   env STALL_MIN  : minutes without new Athena stdout before the step counts as hung; the
 #                    stack of every rank goes to stall_stacks.<jobid>/ in the run directory,
 #                    the step is killed and the job is not resubmitted [default: 30; 0 = off]
@@ -82,7 +82,7 @@ CC=${CC:-$DEFAULT_TOOLCHAIN}  # a resubmitted segment keeps the CC of the first 
 load_toolchain "$CC" || exit 1
 
 # Executable (under $SLURMDIR) and input file
-EXE=tigris_ncr_${physics}-${grav}-${CC}${EXE_SUFFIX:+-$EXE_SUFFIX}.exe  # e.g. tigris_ncr_crmhd-fft-icpx-impi.exe
+EXE=tigris_ncr_${physics}-${grav}-${CC}${EXE_SUFFIX:+-$EXE_SUFFIX}.exe  # e.g. tigris_ncr_crmhd-fft-icpx.exe
 EXEPATH=${SLURMDIR}/$EXE
 INPUT=${SCRIPTDIR}/athinput.${prob}
 

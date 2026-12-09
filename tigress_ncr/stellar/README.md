@@ -84,8 +84,9 @@ check.
 | | `fast` (no LTO) / `preset-O2` | 0.854 / 0.865 | 0.550 / 0.550 | |
 | | `safe-lto` / `O3` (no fast math) | 0.965 / 1.019 | 0.621 / 0.667 | photochemistry 60% slower |
 
-Recommendation: **icpx-impi** with `FLAGS_ICPX` set to **`-fp-model=fast`**. This is the
-default of `build_tigress.sh --machine=stellar` and of the `*_8pc_tc.slurm` jobs. It runs at
+Recommendation (October 2026): **icpx-impi** with `FLAGS_ICPX` set to **`-fp-model=fast`**. This was the
+default of `build_tigress.sh --machine=stellar` and of the `*_8pc_tc.slurm` jobs until 2026-12-08
+(see [Production default: Open MPI](#production-default-open-mpi-2026-12-08)). It runs at
 **0.749 (MHD) and 0.431 (CRMHD)** s/cycle in the sweep, or 8.3 and 4.8 node-hours per 10^4
 cycles. Compared with the old production build (icpx + Open MPI, default `fp-model`, 0.870
 and 0.420), that is 14% less on MHD and the same on CRMHD.
@@ -107,11 +108,33 @@ IDs up to 2952058 are the matrix runs. They were built with the flags in use bef
 (identical to `preset`), and were relabelled from `default` when `FLAGS_ICPX` changed.
 `default` rows of the icpx toolchains are runs of the final flags.
 
+### Production default: Open MPI (2026-12-08)
+
+`DEFAULT_TOOLCHAIN` is now **`icpx`** (oneAPI 2024.2 icpx + Open MPI 4.1.6, same `FLAGS_ICPX`).
+The benchmark above ran the ray tracing with the rank-0 RMA termination counter, where Open MPI's
+one-sided progress is slow. The production `ncr-prod` build uses
+`<ray_tracing>/termination = iallreduce`, and there Open MPI is faster. The 8 pc MHD production
+run (`mhd-ncr-8pc`, 4 nodes) covered t = 65-69.6 with all three setups, s/cycle averaged over ranks:
+
+| t | Intel MPI (shm) | Intel MPI (`I_MPI_COLL_INTRANODE=pt2pt`) | Open MPI |
+|---|---|---|---|
+| 65-67.4, total | 0.616 | 0.567 | **0.540** |
+| ray tracing | 0.309 | 0.300 | 0.282 |
+| integrator | 0.137 | 0.135 | 0.131 |
+| self-gravity | 0.046 | 0.046 | 0.043 |
+| 67.4-69.6, total | | 0.794 | **0.737** |
+
+Every task is equal or faster with Open MPI, and photochemistry and the operator split are the
+same. The 4-node Intel MPI run also hung three times (t = 30, 67.43, 69.64) with a collective
+mismatch: ranks of the first node in `CalculateSFR`'s Allreduce, the others in
+`ParticleManager::GetTotalNumber`. The intranode `pt2pt` setting did not stop it. The Open MPI
+run has passed t = 170 without a hang. Use `CC=icpx-impi` to run the Intel MPI build.
+
 ## Build
 
 ```bash
 cd $HOME/tigris_scripts/tigress_ncr
-bash ./build_tigress.sh --machine=stellar --physics=mhd   --worktree=ncr-cr-coupling   # icpx-impi
+bash ./build_tigress.sh --machine=stellar --physics=mhd   --worktree=ncr-cr-coupling   # icpx (Open MPI)
 bash ./build_tigress.sh --machine=stellar --physics=crmhd --worktree=ncr-cr-coupling
 bash ./build_tigress.sh --machine=stellar --cc=all --physics=mhd --worktree=ncr-cr-coupling  # every toolchain
 ```
@@ -146,7 +169,7 @@ The benchmark GCC builds have this line as a local patch (their `.buildinfo` say
 cd $HOME/tigris_scripts/tigress_ncr/stellar
 sbatch tigress_ncr_mhd_8pc_tc.slurm   -r     # run dir: /scratch/gpfs/$USER/tigress_ncr/mhd-ncr-8pc
 sbatch tigress_ncr_crmhd_8pc_tc.slurm -r     # run dir: /scratch/gpfs/$USER/tigress_ncr/crmhd-ncr-8pc
-CC=icpx sbatch tigress_ncr_crmhd_8pc_tc.slurm -r   # another toolchain
+CC=icpx-impi sbatch tigress_ncr_crmhd_8pc_tc.slurm -r   # another toolchain
 ```
 
 These are the env.sh versions of `tigress_ncr_{mhd,crmhd}_8pc.slurm`, the same as the
