@@ -8,7 +8,7 @@ RUNBASE=/scratch/gpfs/$USER/tigress_ncr
 PID=TIGRESS_NCR
 SLURMDIR=$(cd "$(dirname "$0")/../stellar" && pwd)
 runs=("$@")
-[ ${#runs[@]} -eq 0 ] && runs=(mhd-ncr-8pc crmhd-ncr-16pc)
+[ ${#runs[@]} -eq 0 ] && runs=(mhd-ncr-8pc crmhd-ncr-16pc crmhd-ncr-8pc-t150)
 
 cd "$SLURMDIR" || exit 1
 pids=()

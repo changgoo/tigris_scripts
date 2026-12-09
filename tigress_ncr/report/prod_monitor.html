@@ -12,7 +12,7 @@
    PICTURE: a 0–489 Myr track with both runs' bars and ETA marks, then the ruled table.
    COLOUR and TYPE: stone ground, black ink, brick for CRMHD, ink for MHD; Schibsted Grotesk.
    LAYOUT: finding as title, track + table first screen, movies, charts grid, latest slices. */
-:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#211e1b);--ink:light-dark(#111,#eceae6);--mute:light-dark(#5d5952,#a29d95);--rule:light-dark(#cfcac2,#3a3631);--mhd:light-dark(#111,#eceae6);--cr:#c8371e;--ok:light-dark(#1d7a46,#5cc98b);--warn:#c8371e}
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#fff,#211e1b);--ink:light-dark(#111,#eceae6);--mute:light-dark(#5d5952,#a29d95);--rule:light-dark(#cfcac2,#3a3631);--mhd:light-dark(#111,#eceae6);--cr:#c8371e;--cr8:light-dark(#1f6fb5,#6aaef0);--ok:light-dark(#1d7a46,#5cc98b);--warn:#c8371e}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
@@ -39,7 +39,7 @@ th{font-weight:500;color:var(--mute)}td.n{text-align:right;font-variant-numeric:
 .fig{position:relative;height:190px}.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .legend{display:flex;gap:18px;font-size:14px;margin:0 0 12px}.sw{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
 .read{font-size:13px;color:var(--mute);min-height:20px;font-variant-numeric:tabular-nums}
-.tk{--t1:light-dark(#257de0,#338ced);--t2:light-dark(#f47230,#e76624);--t3:light-dark(#00b894,#00a888);--t4:light-dark(#f2a600,#d28e05);--t5:light-dark(#ee7fac,#e24d8b);--t6:light-dark(#008a17,#0aac23);--t7:light-dark(#6a4ce2,#9887ef)}
+.tk{--t1:light-dark(#257de0,#338ced);--t1b:light-dark(#9cc6f2,#9ec7f5);--t2:light-dark(#f47230,#e76624);--t3:light-dark(#00b894,#00a888);--t4:light-dark(#f2a600,#d28e05);--t5:light-dark(#ee7fac,#e24d8b);--t6:light-dark(#008a17,#0aac23);--t7:light-dark(#6a4ce2,#9887ef)}
 .legend.tasks{flex-wrap:wrap;gap:8px 18px}.legend.tasks .sw{height:10px;width:12px;border-radius:2px}
 .fig.tall{height:240px}
 .slices{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.slices figure{margin:0;background:var(--panel);border:1px solid var(--rule);padding:10px}
@@ -73,7 +73,7 @@ pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:
 
 <section class="band" id="evolution" style="padding-top:0"><div class="wrap">
   <h2>Evolution from the history files</h2>
-  <div class="legend"><span><i class="sw" style="background:var(--mhd)"></i>MHD</span><span><i class="sw" style="background:var(--cr)"></i>CRMHD</span></div>
+  <div class="legend"><span><i class="sw" style="background:var(--mhd)"></i>MHD</span><span><i class="sw" style="background:var(--cr)"></i>CRMHD 16 pc</span><span><i class="sw" style="background:var(--cr8)"></i>CRMHD 8 pc</span></div>
   <div class="grid" id="g-phys"></div>
   <h4>Phase mass fractions</h4>
   <div class="grid" id="g-phase"></div>
@@ -87,8 +87,8 @@ pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:
 
 <section class="band tk" id="performance" style="padding-top:0"><div class="wrap">
   <h2>Performance</h2>
-  <p class="meta">From the loop_time timers (every 100 cycles), averaged over bins of simulation time. Speed is simulated Myr per wall-clock day; the stacked charts split the wall time of one cycle by timer, so their top edge is the cost per cycle.</p>
-  <div class="legend"><span><i class="sw" style="background:var(--mhd)"></i>MHD</span><span><i class="sw" style="background:var(--cr)"></i>CRMHD</span></div>
+  <p class="meta">From the loop_time timers (every 100 cycles), averaged over bins of simulation time. Speed is simulated Myr per wall-clock day; the stacked charts split the wall time of one cycle by timer, so their top edge is the cost per cycle. For CRMHD the integrator is split into its CR tasks (CR fluxes, update, source terms, opacity, CR boundaries) and the MHD rest, in proportion to the per-task compute times of task_time.txt. Photochemistry and the other timers are summed over ranks, so a timer whose work sits on a few ranks shows its average, not the slowest rank that the others wait for.</p>
+  <div class="legend"><span><i class="sw" style="background:var(--mhd)"></i>MHD</span><span><i class="sw" style="background:var(--cr)"></i>CRMHD 16 pc</span><span><i class="sw" style="background:var(--cr8)"></i>CRMHD 8 pc</span></div>
   <div class="grid" id="g-perf-lines"></div>
   <h4>Where the time goes</h4>
   <div class="legend tasks" id="tlegend"></div>
@@ -106,7 +106,7 @@ pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}html{scroll-padding-top:
 {
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f=(v,d=2)=>v==null||!isFinite(v)?'–':Math.abs(v)>=1e4||(Math.abs(v)<1e-2&&v!==0)?v.toExponential(2):v.toFixed(d);
-const COL={mhd:'var(--mhd)',crmhd:'var(--cr)'};
+const COL={mhd:'var(--mhd)',crmhd:'var(--cr)',crmhd8:'var(--cr8)'};
 const PHYS=[['sgas','Gas surface density','M⊙ pc⁻²'],['sstar','Stellar mass formed','M⊙ pc⁻²'],
  ['sfr10','SFR surface density, 10 Myr','M⊙ kpc⁻² yr⁻¹'],['sfr40','SFR surface density, 40 Myr','M⊙ kpc⁻² yr⁻¹'],
  ['sigz','Vertical velocity dispersion','km s⁻¹'],['outflow','Mass through the z boundaries','M⊙ pc⁻², cumulative'],
@@ -150,7 +150,7 @@ function charts(id,list,runs){
   });
 }
 
-const TASKS=[['TimeIntegratorTaskList','Integrator (MHD/CR update)'],['SelfGravity','Self-gravity'],['RayT','Ray tracing'],['Photchem','Photochemistry'],['OpSplit','Operator split'],['Userwork','User work'],['other','Other (dt, output, …)']];
+const TASKS=[['TimeIntegratorTaskList','Integrator: MHD','t1'],['CRIntegrator','Integrator: CR','t1b'],['SelfGravity','Self-gravity','t2'],['RayT','Ray tracing','t3'],['Photchem','Photochemistry','t4'],['OpSplit','Operator split','t5'],['Userwork','User work','t6'],['other','Other (dt, output, …)','t7']];
 function stacked(host,r){
   const P=r.perf_series,card=document.createElement('div');card.className='card';
   card.innerHTML=`<h3>${esc(r.label)}: wall time per cycle, by timer</h3><div class="u">s per cycle</div><div class="fig tall"><svg role="img" aria-label="${esc(r.label)} wall seconds per cycle, stacked by timer, against simulation time"></svg></div><div class="read"></div>`;
@@ -169,7 +169,7 @@ function stacked(host,r){
     ks.forEach(([k],i)=>{const [lo,up]=cum[i];let d='M'+X(P.t[0]).toFixed(1)+','+Y(up[0]).toFixed(1);
       for(let j=1;j<n;j++)d+='L'+X(P.t[j]).toFixed(1)+','+Y(up[j]).toFixed(1);
       for(let j=n-1;j>=0;j--)d+='L'+X(P.t[j]).toFixed(1)+','+Y(lo[j]).toFixed(1);
-      g+=`<path d="${d}Z" fill="var(--t${TASKS.findIndex(x=>x[0]===k)+1})" stroke="var(--panel)" stroke-width="1" stroke-linejoin="round"/>`});
+      g+=`<path d="${d}Z" fill="var(--${TASKS.find(x=>x[0]===k)[2]})" stroke="var(--panel)" stroke-width="1" stroke-linejoin="round"/>`});
     g+=`<line class="cx" visibility="hidden" x1="-9" x2="-9" y1="${Tp}" y2="${H-B}" stroke="var(--ink)" stroke-dasharray="3 3"/><rect x="${L}" y="${Tp}" width="${W-L-R}" height="${H-Tp-B}" fill="transparent"/>`;
     s.innerHTML=g;const cx=s.querySelector('.cx');
     s.onpointermove=e=>{const bx=s.getBoundingClientRect();const t=(e.clientX-bx.left-L)/(W-L-R)*tmax;if(t<0||t>tmax)return;
@@ -186,7 +186,7 @@ function perf(runs){
   const host=document.getElementById('g-perf');
   const have=runs.filter(r=>r.perf_series&&r.perf_series.t.length>1);
   if(!have.length){host.innerHTML='<p class="meta">No timing output yet.</p>';return}
-  document.getElementById('tlegend').innerHTML=TASKS.map(([k,lab],i)=>`<span><i class="sw" style="background:var(--t${i+1})"></i>${esc(lab)}</span>`).join('');
+  document.getElementById('tlegend').innerHTML=TASKS.filter(([k])=>have.some(r=>r.perf_series[k])).map(([k,lab,c])=>`<span><i class="sw" style="background:var(--${c})"></i>${esc(lab)}</span>`).join('');
   const speedRuns=have.map(r=>Object.assign({},r,{hst:{t:r.perf_series.t,speed:r.perf_series.speed,spc:r.perf_series.spc}}));
   host.innerHTML='';
   charts('g-perf-lines',[['speed','Speed','simulated Myr per wall day'],['spc','Cost per cycle','wall s per cycle']],speedRuns);
@@ -196,7 +196,7 @@ function render(D){
   const R=D.runs;const tl=R[0].tlim_myr;
   const st=r=>r.job.state;
   const word=r=>!r.exists?'not started':`${f(r.t_myr,1)} Myr`;
-  document.getElementById('title').textContent=`MHD at ${word(R[0])}, CRMHD at ${word(R[1])} of ${tl.toFixed(0)}`;
+  document.getElementById('title').textContent=R.map(r=>`${r.label} at ${word(r)}`).join(', ')+` (tlim ${tl.toFixed(0)} Myr)`;
   document.getElementById('meta').innerHTML=`Report of <b>${esc(D.generated)}</b> · build <b>${esc(D.commit)}</b> (ncr-prod) · regenerated every 6 hours${D.suffix?` · <b>debug runs (${esc(D.suffix)})</b>`:''}`;
   // track
   let tr='';
@@ -231,7 +231,7 @@ function render(D){
   // slices
   const sl=R.flatMap(r=>(r.frames||[]).map(fr=>`<figure><img src="${esc(fr.img)}?v=${encodeURIComponent(D.generated_iso)}" alt="${esc(r.label)} ${esc(fr.title)}, frame ${fr.num}" loading="lazy"><figcaption><b style="color:${COL[r.key]}">${esc(r.label)}</b> · ${esc(fr.title)} · output ${fr.num} (≈ ${f(fr.num*0.9778,1)} Myr) · ${fr.count} frames so far</figcaption></figure>`));
   document.getElementById('sl').innerHTML=sl.length?sl.join(''):'<p class="meta">No snapshots yet.</p>';
-  document.getElementById('foot').innerHTML=`Runs in <code>/scratch/gpfs/changgoo/tigress_ncr</code>. Settings: 8 pc, ct_method = ctc, ct_energy_flux, fofc_ct_predict, shear_scheme = split with the mortar EMF and the CR split face. Code time unit 0.9778 Myr; tlim = 500. CRMHD runs at 16 pc to t = 200 (the t = 100 restart file is kept in crmhd-ncr-16pc/t100/ for the 8 pc refine); its numbered restart files are pruned to every 50 code units and the newest.`;
+  document.getElementById('foot').innerHTML=`Runs in <code>/scratch/gpfs/changgoo/tigress_ncr</code>. Settings: 8 pc, ct_method = ctc, ct_energy_flux, fofc_ct_predict, shear_scheme = split with the mortar EMF and the CR split face. Code time unit 0.9778 Myr; tlim = 500. CRMHD runs at 16 pc to t = 200 (the t = 100 restart file is kept in crmhd-ncr-16pc/t100/); its numbered restart files are pruned to every 50 code units and the newest. CRMHD 8 pc (crmhd-ncr-8pc-t150, 8 nodes, Open MPI build) continues from the 16 pc t = 150 restart file refined with tigris_tools, to t = 500, writing restart files every 50.`;
 }
 fetch('data.json?v='+Date.now()).then(r=>r.json()).then(render).catch(e=>{document.getElementById('meta').textContent='Could not load data.json: '+e});
 }
