@@ -292,4 +292,4 @@ nlow       = 1     # cut-off wavenumber at low-k
 nhigh      = 8     # cut-off wavenumber at high-k
 expo       = 2.0   # power-law exponent
 f_shear    = 0.5   # the ratio of the shear component
-rseed      = -1    # if non-negative, seed will be set by hand (slow PS generation)
+rseed      = 1     # >= 0: one seed on every rank, so the perturbation and initial particles are reproducible (-1: random per meshblock, duplicate initial particle ids)
