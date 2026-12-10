@@ -196,7 +196,8 @@ def cr_task_fraction(path):
         for line in f:
             if line.startswith("#"):
                 if cur and cur[1] > 0:
-                    ncyc.append(cur[0]); frac.append(cur[2] / cur[1])
+                    ncyc.append(cur[0])
+                    frac.append(cur[2] / cur[1])
                 m = re.match(r"# ncycle=(\d+), TaskList=TimeIntegrator,", line)
                 cur = [int(m.group(1)), 0.0, 0.0] if m else None
             elif cur is not None:
@@ -207,7 +208,8 @@ def cr_task_fraction(path):
                     if "CR" in m.group(1):
                         cur[2] += v
     if cur and cur[1] > 0:
-        ncyc.append(cur[0]); frac.append(cur[2] / cur[1])
+        ncyc.append(cur[0])
+        frac.append(cur[2] / cur[1])
     if not ncyc or max(frac) == 0:
         return None
     ncyc, frac = np.array(ncyc, float), np.array(frac)
