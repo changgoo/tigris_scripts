@@ -59,7 +59,7 @@ IGNORE_JOBS = {"68094", "68095"}
 MAIN = ["LGR4", "R8", "R16"]   # the report at WEB (artifact "Mortar Production Slices")
 MODELS = {
     "LGR4": {
-        "t0": 250, "tlim": 700, "box": 512, "ncell": NCELL, "zcrop": 1024.0,
+        "t0": 250, "tlim": 750, "box": 512, "ncell": NCELL, "zcrop": 1024.0,
         "restarts": "LGR4 CRMHD TIGRESS.00006.rst, LGR4 MHD 00005",
         "runs": {
             "cr_mortar": ("CRMHD, mortar", "crmhd", "mortar",
@@ -87,7 +87,7 @@ MODELS = {
         },
     },
     "R16": {
-        "t0": 1150, "tlim": 1600, "box": 1024, "ncell": 256 * 256 * 2048, "zcrop": 2048.0,
+        "t0": 1150, "tlim": 1650, "box": 1024, "ncell": 256 * 256 * 2048, "zcrop": 2048.0,
         "restarts": "R16 CRMHD TIGRESS.00050.rst (NASA run, 4096 blocks), R16 MHD 00022",
         "runs": {
             "cr_mortar": ("CRMHD, mortar", "crmhd", "mortar",
@@ -477,6 +477,11 @@ def sync_movies(web, models):
             if kind != "mortar":
                 continue
             base = os.path.basename(d)
+            # a finished run copied back to /scratch to be extended: its postproc movies cover
+            # only the new frames, so take the full ones in BACKUP (until the new frames are
+            # merged there and the movies remade)
+            if os.path.isdir(f"{BACKUP}/{base}/movies"):
+                d = f"{BACKUP}/{base}"
             for f in sorted(glob.glob(f"{d}/movies/{base}_*.mp4")):
                 key = os.path.basename(f)[len(base) + 1:-4]
                 if key not in MOVIE_KINDS:
