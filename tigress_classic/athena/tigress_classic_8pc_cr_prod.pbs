@@ -1,0 +1,217 @@
+#!/bin/bash
+#PBS -N cr_prod
+#PBS -q long
+#PBS -W group_list=s2800
+#PBS -l select=3:ncpus=256:mpiprocs=256:model=tur_ath
+#PBS -l place=scatter:excl:group=cabinet
+#PBS -l walltime=72:00:00
+#PBS -j oe
+#PBS -m abe
+#PBS -M changgoo@princeton.edu
+#
+# TIGRESS-classic 8 pc production runs (LGR4, R8, R16; CRMHD or MHD) with branch
+# tigress_cr_prod on NASA Athena Turin nodes (2x AMD EPYC 9745, 256 cores/node).
+# The PBS version of ../stellarai-amd/tigress_classic_8pc_cr_prod.slurm; the branch, the
+# restart additions and the output settings are described in
+# ../stellarai-amd/tigress_cr_prod/USAGE.md.
+#   build:  ./build_tigress_cr_prod.sh  (tigris_{crmhd,mhd}-blockfft-gcc-tigress_cr_prod.exe)
+#   inputs: ../stellarai-amd/tigress_cr_prod/athinput.<MODEL>_<PHYSICS> followed by
+#           athinput.new_options, joined into athinput.restart_add (the same files as on
+#           stellarai-amd, so the two machines cannot drift)
+#
+# Ranks: BlockFFT needs one meshblock per rank. The meshblock count is read from the
+# restart file's header, and the ranks are spread evenly over the nodes of the job (a
+# multiple of 16 per node: the same number on each of the 16 CCDs). Request full nodes:
+#   LGR4, R8:  768 blocks -> select=3 (the default above)
+#   R16 MHD:   512 blocks -> select=2
+#   R16 CRMHD: 2048 blocks -> select=8 (1024 / 4096 blocks: select=4 / 16)
+# Placement: one cabinet (group=cabinet); jobs across two cabinets crawled on 2026-10-21/22
+# (../../tigress_ncr/athena/tigress_ncr_crmhd_8pc.pbs).
+#
+# Usage (PBS passes options through -v; TLIM is required; the job name, queue, node count
+# and walltime are used again by the resubmissions):
+#   qsub -N LGR4-cr8cp  -v MODEL=LGR4,PHYSICS=crmhd,TLIM=750 tigress_classic_8pc_cr_prod.pbs
+#   qsub -N R8-mhd8cp   -v MODEL=R8,PHYSICS=mhd,TLIM=750     tigress_classic_8pc_cr_prod.pbs
+#   qsub -N R16-mhd8cp  -l select=2:ncpus=256:mpiprocs=256:model=tur_ath \
+#        -v MODEL=R16,PHYSICS=mhd,TLIM=1650 tigress_classic_8pc_cr_prod.pbs
+#   qsub -N R16-cr8cp   -l select=8:ncpus=256:mpiprocs=256:model=tur_ath \
+#        -v MODEL=R16,PHYSICS=crmhd,TLIM=1650 tigress_classic_8pc_cr_prod.pbs
+#   start-up test: -q devel -l walltime=00:30:00 -v ...,TLIM=<T0 + 0.1>,NO_CHAIN=1
+#   continue by hand: the same command with STARTFLAG=-r,T0=<T0> added to -v
+#
+#   MODEL    : LGR4 | R8 | R16 [required]
+#   PHYSICS  : crmhd | mhd [required]
+#   TLIM     : end time [required]
+#   STARTFLAG: -r to continue from the run directory (done automatically on the walltime limit)
+#   SRC      : orig (default) or final, see below
+#   SRC_RST  : any restart file; the start time and the meshblock count are read from its header
+#   T0       : start time, for the run-directory name (with STARTFLAG=-r; read from SRC_RST
+#              otherwise)
+#   SUFFIX   : exe suffix, tigris_<PHYSICS>-blockfft-<CC>-<SUFFIX>.exe [default: tigress_cr_prod]
+#   CC       : toolchain [default: gcc]
+#   RST_LAST : with -r, set output4/next_time once (athena adds dt to a next_time given at a
+#              restart)
+#   NO_CHAIN : 1 = do not resubmit on the walltime limit (short test jobs)
+#
+# Source restart, in $RSTDIR unless SRC_RST is given:
+#   SRC=orig (default): the checkpoint the mortarprod reruns started from
+#       LGR4_crmhd.00006.rst, LGR4_mhd.00005.rst, R8_{crmhd,mhd}.00005.rst (t = 250);
+#       R16_crmhd-mb64x32x32.00050.rst (2048 blocks), R16_mhd.00022.rst (t = 1150)
+#   SRC=final: a mortarprod run's TIGRESS.final.rst, as <MODEL>_<PHYSICS>_mortarprod.final.rst
+#       (LGR4/R8 t = 750, R16 1650); its outputs and their numbering continue.
+# Run directory: /nobackup/$USER/tigress_classic/<MODEL>-<PHYSICS>-8pc-crprod-t<T0>. History
+# files start fresh there.
+# Athena's -t soft limit is the PBS walltime minus 30 minutes (a fifth of it for short jobs).
+# Stops on it (exit code 3) and resubmits itself with STARTFLAG=-r. There is no
+# post-processing job on Athena yet.
+
+CC=${CC:-gcc}
+SUFFIX=${SUFFIX:-tigress_cr_prod}
+SRC=${SRC:-orig}
+STARTFLAG=${STARTFLAG:-}
+
+PID=TIGRESS
+PBSDIR=$HOME/tigris_scripts/tigress_classic/athena
+ADDDIR=$HOME/tigris_scripts/tigress_classic/stellarai-amd/tigress_cr_prod
+SCRIPT=tigress_classic_8pc_cr_prod.pbs
+TBLDIR=$HOME/tigris/.worktrees/tigress_cr_prod/inputs/tables   # the build's own tables
+RSTDIR=/nobackup/$USER/tigress_classic_sync/rst
+
+case $PHYSICS in crmhd|mhd) ;; *) echo "ERROR: PHYSICS must be crmhd or mhd"; exit 1 ;; esac
+[[ -n $TLIM ]] || { echo "ERROR: set TLIM"; exit 1; }
+case $MODEL/$PHYSICS in
+    # 6kpc_LGR4_crmhd_duale-8pc-...-icpx TIGRESS.00006.rst (t = 250.0000)
+    LGR4/crmhd) ORIG_RST=$RSTDIR/LGR4_crmhd.00006.rst ;;
+    # midtall_LGR4_mhd_duale-8pc-...-icpx TIGRESS.00005.rst (t = 250)
+    LGR4/mhd)   ORIG_RST=$RSTDIR/LGR4_mhd.00005.rst ;;
+    # 6kpc_R8_crmhd-8pc-...-icpx TIGRESS.00005.rst (t = 250.0001)
+    R8/crmhd)   ORIG_RST=$RSTDIR/R8_crmhd.00005.rst ;;
+    R8/mhd)     ORIG_RST=$RSTDIR/R8_mhd.00005.rst ;;
+    # crmhd_duale-8pc-R16_tall-rst TIGRESS.00050.rst (t = 1150.0001), merged to 64x32x32
+    R16/crmhd)  ORIG_RST=$RSTDIR/R16_crmhd-mb64x32x32.00050.rst ;;
+    # 8kpc_R16_mhd_duale-8pc-b10-...-icpx TIGRESS.00022.rst (t = 1150.0009)
+    R16/mhd)    ORIG_RST=$RSTDIR/R16_mhd.00022.rst ;;
+    *) echo "ERROR: MODEL must be LGR4, R8 or R16"; exit 1 ;;
+esac
+case $SRC in
+    orig)  SRC_RST=${SRC_RST:-$ORIG_RST} ;;
+    final) SRC_RST=${SRC_RST:-$RSTDIR/${MODEL}_${PHYSICS}_mortarprod.final.rst} ;;
+    *) echo "ERROR: SRC must be orig or final"; exit 1 ;;
+esac
+
+# rst_header <file> <field>: from the restart header (after <par_end>: nbtotal,
+# root_level, RegionSize, time): nblocks, or the time rounded to an integer
+rst_header() {
+    python3 -c "
+import struct, sys
+b = open(sys.argv[1], 'rb').read(1 << 20)
+p = b.index(b'\n', b.find(b'<par_end>')) + 1
+if sys.argv[2] == 'nblocks':
+    print(struct.unpack('i', b[p:p + 4])[0])
+else:
+    print('%.0f' % struct.unpack('d', b[p + 120:p + 128])[0])" "$1" "$2"
+}
+
+if [[ -z $T0 ]]; then
+    [ -f "$SRC_RST" ] || { echo "ERROR: no restart file $SRC_RST"; exit 1; }
+    T0=$(rst_header "$SRC_RST" time) || exit 1
+fi
+RUNDIR=/nobackup/$USER/tigress_classic/${MODEL}-${PHYSICS}-8pc-crprod-t${T0}
+
+# Outputs at the first start. LGR4/R8: those of the restart file are kept (hst/phase_hst 0.01,
+# prim/parbin/zprof 1, uov 10), rst every 10 from T0. R16 from the original checkpoints (which
+# have no or other dumps): prim/parbin every 5 with N at t = 5 (N + 1), uov every 20, rst every 50;
+# at t = 1150 exactly as the mortarprod reruns (first uov 1180 as 58, first rst 1250; athena
+# adds dt to a next_time given at a restart). From a mortarprod final.rst nothing is reset.
+FIRST=""
+if [[ $SRC != final ]]; then
+    case $MODEL in
+        LGR4|R8) FIRST="output4/next_time=$T0" ;;
+        R16) FIRST="output2/next_time=$T0 output2/file_number=$((T0 / 5))
+                    output3/next_time=$T0 output3/file_number=$((T0 / 5))"
+             if [[ $T0 == 1150 ]]; then
+                 FIRST="$FIRST output7/next_time=1160 output7/file_number=58 output4/next_time=1200"
+             else
+                 FIRST="$FIRST output7/next_time=$T0 output7/file_number=$((T0 / 20))
+                        output4/next_time=$T0"
+             fi ;;
+    esac
+fi
+
+# The restart file of this segment
+if [[ $STARTFLAG != "-r" ]]; then
+    [ -f "$SRC_RST" ] || { echo "ERROR: no restart file $SRC_RST"; exit 1; }
+    if compgen -G "$RUNDIR/*.rst" > /dev/null; then
+        echo "ERROR: $RUNDIR holds restart files; use STARTFLAG=-r"; exit 1
+    fi
+    RSTINPUT=$SRC_RST
+else
+    RSTINPUT=$RUNDIR/$PID.final.rst
+    [ -f "$RSTINPUT" ] || RSTINPUT=$(ls -1 "$RUNDIR"/$PID.[0-9]*.rst 2>/dev/null | sort | tail -1)
+    if [ -z "$RSTINPUT" ]; then echo "ERROR: no restart file in $RUNDIR"; exit 1; fi
+fi
+
+# Ranks = meshblocks (BlockFFT), spread evenly over the nodes and their 16 CCDs
+NBLOCKS=$(rst_header "$RSTINPUT" nblocks) || exit 1
+NODES=$(sort -u "$PBS_NODEFILE" | wc -l)
+PPN=$((NBLOCKS / NODES))
+if (( NBLOCKS % NODES != 0 || PPN % 16 != 0 || PPN > 256 )); then
+    echo "ERROR: BlockFFT needs one meshblock per rank: $RSTINPUT has $NBLOCKS blocks, which" \
+         "do not fill $NODES nodes with a multiple of 16 ranks (at most 256) per node;" \
+         "request select=$(( (NBLOCKS + 255) / 256 ))"; exit 1
+fi
+
+type module > /dev/null 2>&1 || source /opt/cray/pe/modules/3.2.11.7/init/bash
+source "$PBSDIR/env.sh"
+load_toolchain "$CC" || exit 1
+export OMP_NUM_THREADS=1 FI_PROVIDER=cxi
+EXE=tigris_${PHYSICS}-blockfft-${CC}-${SUFFIX}.exe
+if [ ! -x "$PBSDIR/$EXE" ]; then
+    echo "ERROR: executable not found: $PBSDIR/$EXE (build: build_tigress_cr_prod.sh)"; exit 1
+fi
+LAUNCH="$MPI_LAUNCH -n $NBLOCKS --ppn $PPN --cpu-bind $(cpu_bind "$PPN")"
+
+# Athena's -t soft limit: the PBS walltime minus 30 minutes (a fifth of it for short jobs)
+WALL=$(qstat -f "$PBS_JOBID" 2>/dev/null | sed -n 's/.*Resource_List.walltime = //p')
+WSEC=$(echo "${WALL:-08:00:00}" | awk -F: '{print $1*3600 + $2*60 + $3}')
+MARGIN=$(( WSEC / 5 < 1800 ? WSEC / 5 : 1800 ))
+TSEC=$(( WSEC - MARGIN ))
+TWALL=$(printf '%02d:%02d:%02d' $((TSEC / 3600)) $((TSEC % 3600 / 60)) $((TSEC % 60)))
+
+mkdir -p "$RUNDIR"
+cd "$RUNDIR" || exit 1
+cp "$PBSDIR/$SCRIPT" "$PBSDIR/$EXE" "$PBSDIR/${EXE%.exe}.buildinfo" .
+cp "$TBLDIR/tigress_coolftn.txt" "$TBLDIR/Z014_GenevaV00.txt" .
+# applied again at every continuation
+cat "$ADDDIR/athinput.${MODEL}_${PHYSICS}" "$ADDDIR/athinput.new_options" > athinput.restart_add
+
+echo "RUNDIR = $RUNDIR"
+echo "EXE    = $EXE ($(sed -n 's/^commit: *//p' "${EXE%.exe}.buildinfo"))"
+echo "LAUNCH = $LAUNCH"
+echo "TWALL  = $TWALL (walltime $WALL)"
+set -o pipefail
+if [[ $STARTFLAG != "-r" ]]; then
+    # history files start fresh in this directory (file_number 0 writes their header)
+    echo "$MODEL $PHYSICS: restarting from $RSTINPUT (t = $T0) on $NBLOCKS ranks, $NODES nodes"
+    $LAUNCH "./$EXE" -r "$RSTINPUT" -i athinput.restart_add -t "$TWALL" \
+        time/tlim=$TLIM output1/file_number=0 output5/file_number=0 $FIRST \
+        1> out.txt 2> err.txt
+else
+    rstnum=$(ls out*.txt 2>/dev/null | wc -l)
+    echo "$MODEL $PHYSICS: restarting from $RSTINPUT on $NBLOCKS ranks, $NODES nodes"
+    $LAUNCH "./$EXE" -r "$RSTINPUT" -i athinput.restart_add -t "$TWALL" \
+        time/tlim=$TLIM ${RST_LAST:+output4/next_time=$RST_LAST} \
+        1> out.r${rstnum}.txt 2> err.r${rstnum}.txt
+fi
+EXITCODE=$?
+set +o pipefail
+echo "EXITCODE = $EXITCODE"
+
+# Athena exits with code 3 when it stops on the walltime soft limit (-t): resubmit.
+if [[ $EXITCODE -eq 3 && "${NO_CHAIN:-0}" != "1" ]]; then
+    echo "Resubmitting"
+    cd "$PBSDIR" && qsub -N "$PBS_JOBNAME" -q "$PBS_QUEUE" -l walltime="${WALL:-08:00:00}" \
+        -l "select=$NODES:ncpus=$CORES_PER_NODE:mpiprocs=$PPN:model=$PBS_MODEL" \
+        -v "STARTFLAG=-r,MODEL=$MODEL,PHYSICS=$PHYSICS,SRC=$SRC,SRC_RST=$SRC_RST,T0=$T0,TLIM=$TLIM,CC=$CC,SUFFIX=$SUFFIX" \
+        "$SCRIPT"
+fi

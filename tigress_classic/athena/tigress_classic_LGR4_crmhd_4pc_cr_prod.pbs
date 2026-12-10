@@ -1,0 +1,197 @@
+#!/bin/bash
+#PBS -N LGR4-cr4cp
+#PBS -q long
+#PBS -W group_list=s2800
+#PBS -l select=24:ncpus=256:mpiprocs=256:model=tur_ath
+#PBS -l place=scatter:excl:group=cabinet
+#PBS -l walltime=72:00:00
+#PBS -j oe
+#PBS -m abe
+#PBS -M changgoo@princeton.edu
+#
+# LGR4 CRMHD, 4 pc, with branch tigress_cr_prod (no dual energy) on NASA Athena Turin nodes:
+# continues the stellarai-amd 4 pc run (LGR4-crmhd-4pc-t450, crmhd_duale, shear-face
+# positivity limiter) from its t = 550 checkpoint; first target t = 650 (later 750: resubmit
+# with -v STARTFLAG=-r,TLIM=750).
+#   mesh 256x256x3072 over +-512 x +-512 x +-6144 pc, 32^3 blocks -> 6144 blocks
+#   = 6144 ranks (BlockFFT: 1 block/rank) on 24 full nodes x 256
+#   source: TIGRESS.final.rst (64x64x32 blocks) re-blocked by reblock_LGR4_crmhd_4pc.pbs
+#   build:  ./build_tigress_cr_prod.sh crmhd (tigris_crmhd-blockfft-gcc-tigress_cr_prod.exe)
+#   restart additions: ../stellarai-amd/tigress_cr_prod/athinput.new_options only (split
+#     shear face, zhao HLL speeds, ctc, fofc_ct_predict, ct_energy_flux, no bounded face
+#     momentum; see USAGE.md there). The 8 pc athinput.LGR4_crmhd does not apply: the 4 pc
+#     checkpoint carries its real <mesh>. shear_flux_limiter of the checkpoint is ignored.
+# Outputs: the checkpoint's cadence (hst/phase_hst 0.01, prim/parbin/zprof 1, uov 10, rst 5);
+# history files start fresh in the run directory, the dump numbering continues (prim 551 at
+# t = 551). The first restart dump is at t = 555 (output4/next_time=550 at the first start;
+# athena adds dt to a next_time given at a restart).
+# User data: tigress_classic.cpp on this branch includes tigress_local.cpp, which allocates the
+# same user Mesh and MeshBlock data as the checkpoint's branch (history only), so they are read
+# normally. The first start still passes restart/strict_restart=false (as the production job
+# 284677 was submitted); the start-up test 284676 showed no mismatch, so it changes nothing.
+# Restart files are always written with strict_restart = true, so continuations are strict.
+# Restart purge: numbered restarts are kept only at multiples of 25 in time, plus the latest
+# one (the two latest while the code runs, as the newest may be half written) and
+# TIGRESS.final.rst. Every 30 min during the run and after it (log: purge.log).
+#
+# Usage (PBS passes options through -v):
+#   qsub tigress_classic_LGR4_crmhd_4pc_cr_prod.pbs                    # first segment
+#   qsub -v STARTFLAG=-r tigress_classic_LGR4_crmhd_4pc_cr_prod.pbs    # continue by hand
+#   start-up test (separate directory, no resubmission, no purge):
+#   qsub -q devel -l walltime=00:30:00 -v TAG=-test,TLIM=550.05,NO_CHAIN=1 \
+#        tigress_classic_LGR4_crmhd_4pc_cr_prod.pbs
+#   STARTFLAG: -r to continue from the run directory (done automatically on the walltime limit)
+#   TLIM     : end time [default: 650]
+#   SRC_RST  : source restart [default: the re-blocked t = 550 checkpoint]
+#   TAG      : suffix of the run-directory name
+#   SUFFIX, CC: exe tigris_crmhd-blockfft-<CC>-<SUFFIX>.exe [tigress_cr_prod, gcc]
+#   RST_LAST : with -r, set output4/next_time once
+#   NO_CHAIN : 1 = do not resubmit on the walltime limit (short test jobs)
+# Athena's -t soft limit is the PBS walltime minus 30 minutes (a fifth of it for short jobs).
+# Stops on it (exit code 3) and resubmits itself with STARTFLAG=-r (same queue, nodes and
+# walltime). There is no post-processing job on Athena yet.
+
+CC=${CC:-gcc}
+SUFFIX=${SUFFIX:-tigress_cr_prod}
+STARTFLAG=${STARTFLAG:-}
+TLIM=${TLIM:-650}
+TAG=${TAG:-}
+
+PID=TIGRESS
+PBSDIR=$HOME/tigris_scripts/tigress_classic/athena
+ADDDIR=$HOME/tigris_scripts/tigress_classic/stellarai-amd/tigress_cr_prod
+SCRIPT=tigress_classic_LGR4_crmhd_4pc_cr_prod.pbs
+TBLDIR=$HOME/tigris/.worktrees/tigress_cr_prod/inputs/tables   # the build's own tables
+SRC_RST=${SRC_RST:-/nobackup/$USER/tigress_classic_sync/rst/LGR4_crmhd-4pc-mb32x32x32.t550.rst}
+T0=550
+RUNDIR=/nobackup/$USER/tigress_classic/LGR4-crmhd-4pc-crprod-t${T0}${TAG}
+PY=/usr/bin/python3   # the system python: env.sh drops ~/myenv from PATH
+
+# rst_header <file> <field>: from the restart header (after <par_end>: nbtotal,
+# root_level, RegionSize, time): nblocks, or the time
+rst_header() {
+    $PY -c "
+import struct, sys
+b = open(sys.argv[1], 'rb').read(1 << 20)
+p = b.index(b'\n', b.index(b'<par_end>')) + 1
+if sys.argv[2] == 'nblocks':
+    print(struct.unpack('i', b[p:p + 4])[0])
+else:
+    print('%.6f' % struct.unpack('d', b[p + 120:p + 128])[0])" "$1" "$2"
+}
+
+# purge_rst <n>: in the cwd, remove the numbered restarts except the <n> newest ones and
+# those at a multiple of 25 in time (within 0.5). Files whose header cannot be read stay.
+purge_rst() {
+    $PY - "$1" "$PID" <<'EOF'
+import glob, os, struct, sys
+keep, pid = int(sys.argv[1]), sys.argv[2]
+files = sorted(glob.glob(pid + '.[0-9][0-9][0-9][0-9][0-9].rst'))
+for f in files[:max(len(files) - keep, 0)]:
+    try:
+        with open(f, 'rb') as fh:
+            b = fh.read(1 << 20)
+        p = b.index(b'\n', b.index(b'<par_end>')) + 1
+        t = struct.unpack('d', b[p + 120:p + 128])[0]
+    except Exception as e:
+        print('purge: keep %s (header not readable: %s)' % (f, e))
+        continue
+    if abs(t - 25 * round(t / 25)) > 0.5:
+        print('purge: remove %s (t = %.4f)' % (f, t))
+        os.remove(f)
+EOF
+}
+
+# The restart file of this segment
+if [[ $STARTFLAG != "-r" ]]; then
+    [ -f "$SRC_RST" ] || { echo "ERROR: no restart file $SRC_RST"; exit 1; }
+    if compgen -G "$RUNDIR/*.rst" > /dev/null; then
+        echo "ERROR: $RUNDIR holds restart files; use STARTFLAG=-r"; exit 1
+    fi
+    RSTINPUT=$SRC_RST
+else
+    RSTINPUT=$RUNDIR/$PID.final.rst
+    [ -f "$RSTINPUT" ] || RSTINPUT=$(ls -1 "$RUNDIR"/$PID.[0-9]*.rst 2>/dev/null | sort | tail -1)
+    if [ -z "$RSTINPUT" ]; then echo "ERROR: no restart file in $RUNDIR"; exit 1; fi
+fi
+
+# Ranks = meshblocks (BlockFFT), spread evenly over the nodes and their 16 CCDs
+NBLOCKS=$(rst_header "$RSTINPUT" nblocks) || exit 1
+NODES=$(sort -u "$PBS_NODEFILE" | wc -l)
+PPN=$((NBLOCKS / NODES))
+if (( NBLOCKS % NODES != 0 || PPN % 16 != 0 || PPN > 256 )); then
+    echo "ERROR: BlockFFT needs one meshblock per rank: $RSTINPUT has $NBLOCKS blocks, which" \
+         "do not fill $NODES nodes with a multiple of 16 ranks (at most 256) per node;" \
+         "request select=$(( (NBLOCKS + 255) / 256 ))"; exit 1
+fi
+
+type module > /dev/null 2>&1 || source /opt/cray/pe/modules/3.2.11.7/init/bash
+source "$PBSDIR/env.sh"
+load_toolchain "$CC" || exit 1
+export OMP_NUM_THREADS=1 FI_PROVIDER=cxi
+EXE=tigris_crmhd-blockfft-${CC}-${SUFFIX}.exe
+if [ ! -x "$PBSDIR/$EXE" ]; then
+    echo "ERROR: executable not found: $PBSDIR/$EXE (build: build_tigress_cr_prod.sh crmhd)"
+    exit 1
+fi
+LAUNCH="$MPI_LAUNCH -n $NBLOCKS --ppn $PPN --cpu-bind $(cpu_bind "$PPN")"
+
+# Athena's -t soft limit: the PBS walltime minus 30 minutes (a fifth of it for short jobs)
+WALL=$(qstat -f "$PBS_JOBID" 2>/dev/null | sed -n 's/.*Resource_List.walltime = //p')
+WSEC=$(echo "${WALL:-08:00:00}" | awk -F: '{print $1*3600 + $2*60 + $3}')
+MARGIN=$(( WSEC / 5 < 1800 ? WSEC / 5 : 1800 ))
+TSEC=$(( WSEC - MARGIN ))
+TWALL=$(printf '%02d:%02d:%02d' $((TSEC / 3600)) $((TSEC % 3600 / 60)) $((TSEC % 60)))
+
+mkdir -p "$RUNDIR"
+cd "$RUNDIR" || exit 1
+cp "$PBSDIR/$SCRIPT" "$PBSDIR/$EXE" "$PBSDIR/${EXE%.exe}.buildinfo" .
+cp "$TBLDIR/tigress_coolftn.txt" "$TBLDIR/Z014_GenevaV00.txt" .
+# applied again at every continuation
+cp "$ADDDIR/athinput.new_options" athinput.restart_add
+
+echo "RUNDIR = $RUNDIR"
+echo "EXE    = $EXE ($(sed -n 's/^commit: *//p' "${EXE%.exe}.buildinfo"))"
+echo "LAUNCH = $LAUNCH"
+echo "TWALL  = $TWALL (walltime $WALL)"
+
+# Restart purge every 30 min while the code runs (not for test runs)
+if [[ "${NO_CHAIN:-0}" != "1" ]]; then
+    ( while sleep 1800; do purge_rst 2; done ) >> purge.log 2>&1 &
+    PURGE_PID=$!
+fi
+
+set -o pipefail
+if [[ $STARTFLAG != "-r" ]]; then
+    # history files start fresh in this directory (file_number 0 writes their header)
+    echo "LGR4 crmhd 4 pc: restarting from $RSTINPUT (t = $(rst_header "$RSTINPUT" time))" \
+         "on $NBLOCKS ranks, $NODES nodes"
+    $LAUNCH "./$EXE" -r "$RSTINPUT" -i athinput.restart_add -t "$TWALL" \
+        time/tlim=$TLIM output1/file_number=0 output5/file_number=0 output4/next_time=$T0 \
+        restart/strict_restart=false 1> out.txt 2> err.txt
+else
+    rstnum=$(ls out*.txt 2>/dev/null | wc -l)
+    echo "LGR4 crmhd 4 pc: restarting from $RSTINPUT on $NBLOCKS ranks, $NODES nodes"
+    $LAUNCH "./$EXE" -r "$RSTINPUT" -i athinput.restart_add -t "$TWALL" \
+        time/tlim=$TLIM ${RST_LAST:+output4/next_time=$RST_LAST} \
+        1> out.r${rstnum}.txt 2> err.r${rstnum}.txt
+fi
+EXITCODE=$?
+set +o pipefail
+echo "EXITCODE = $EXITCODE"
+
+if [[ -n $PURGE_PID ]]; then
+    kill "$PURGE_PID" 2> /dev/null
+    # after a clean stop the newest restart is complete; after a crash keep two
+    if [[ $EXITCODE -eq 0 || $EXITCODE -eq 3 ]]; then purge_rst 1; else purge_rst 2; fi \
+        >> purge.log 2>&1
+fi
+
+# Athena exits with code 3 when it stops on the walltime soft limit (-t): resubmit.
+if [[ $EXITCODE -eq 3 && "${NO_CHAIN:-0}" != "1" ]]; then
+    echo "Resubmitting"
+    cd "$PBSDIR" && qsub -N "$PBS_JOBNAME" -q "$PBS_QUEUE" -l walltime="${WALL:-08:00:00}" \
+        -l "select=$NODES:ncpus=$CORES_PER_NODE:mpiprocs=$PPN:model=$PBS_MODEL" \
+        -v "STARTFLAG=-r,TLIM=$TLIM,SRC_RST=$SRC_RST,TAG=$TAG,CC=$CC,SUFFIX=$SUFFIX" \
+        "$SCRIPT"
+fi
