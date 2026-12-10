@@ -1,0 +1,4 @@
+# Restart additions for R8 MHD with tigress_cr_prod: options the original run has with another
+# value (the slurm script appends athinput.new_options, the options the original lacks).
+<output4>
+dt = 10     # rst (original 50; 4.7 GB each)

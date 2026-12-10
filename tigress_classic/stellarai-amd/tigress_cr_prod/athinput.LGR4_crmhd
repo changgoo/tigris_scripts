@@ -1,0 +1,16 @@
+# Restart additions for LGR4 CRMHD with tigress_cr_prod: options the original run has with another
+# value (the slurm script appends athinput.new_options, the options the original lacks).
+<mesh>
+# The LGR4 CRMHD checkpoints carry the 16 pc input block (the restart header sets the mesh);
+# pyathena reads the domain from athinput.runtime, so give the real mesh.
+nx1   = 128
+x1min = -512
+x1max = 512
+nx2   = 128
+x2min = -512
+x2max = 512
+nx3   = 1536
+x3min = -6144
+x3max = 6144
+<output4>
+dt = 10     # rst (original 25; 6.7 GB each)

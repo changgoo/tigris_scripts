@@ -1,0 +1,20 @@
+# Options that the original runs' restart files do not have.
+#
+<orbital_advection>
+shear_scheme        = split  # default remap. Split shear face; MHD always uses the mortar
+                             # (B1 of the outer face projected at a restart), the CR flux is
+                             # always split. Master removed shear_split_emf, shear_split_cr and
+                             # shear_mortar_project (allowed only as mortar / 1 / true)
+<cr>
+hll_speeds          = zhao   # default symmetric. Zhao, Bai & Ostriker 2026 eq. 55 (CRMHD only)
+<hydro>
+ct_method           = ctc    # original uct_hlld (an option it has, with another value);
+                             # ctc as in the mortarprod runs
+fofc_ct_predict     = true   # default true with FOFC and MHD (PR 396): FOFC tests the B of the
+                             # full CT update (the mortarprod runs: B from the face EMFs)
+<field>
+ct_energy_flux      = true   # default false (PR 397): energy flux at the faces from the
+                             # corner EMFs (CT-consistent Poynting flux); mortarprod: off
+<time>
+bound_face_momentum = true   # default false (3cbbb7af9, #416): clamp PLM/PPM face momenta to
+                             # the 3-cell stencil range; mortarprod: did not exist
