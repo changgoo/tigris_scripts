@@ -43,7 +43,8 @@
 #     TAG : suffix of the run-directory name
 #   env CC      : toolchain [default: DEFAULT_TOOLCHAIN of env.sh]
 #   env RUNBASE : parent of the run directory [default: /scratch/gpfs/$USER/tigress_ncr]
-#   env WORKTREE   : tigris worktree the exe was built from [default: ncr-prod]
+#   env WORKTREE   : tigris worktree the exe was built from [default: ncr-prod-cr, i.e.
+#                    tigris-master 711168dec with the CR optimizations #400/#401, since 2026-12-09]
 #   env EXE_SUFFIX : --exe_suffix of the build [default: prod, i.e.
 #                    tigris_ncr_crmhd-fft-icpx-prod.exe; EXE_SUFFIX= for no suffix]
 #   env STALL_MIN  : minutes without new Athena stdout before the step counts as hung; the
@@ -63,7 +64,7 @@ physics=crmhd
 grav=fft
 prob=tigress_ncr
 PID=TIGRESS_NCR
-WORKTREE=${WORKTREE:-ncr-prod}
+WORKTREE=${WORKTREE:-ncr-prod-cr}
 EXE_SUFFIX=${EXE_SUFFIX-prod}
 SRCDIR=$HOME/tigris/.worktrees/$WORKTREE  # worktree the exe was built from (10-column cooling table)
 SCRIPTDIR=$HOME/tigris_scripts/$prob         # holds athinput.$prob

@@ -23,7 +23,7 @@ import subprocess
 
 import numpy as np
 
-from crmhd_compare import (M_MSUN, T_MYR, E_ERG, PC, header_names, load_rows,
+from crmhd_compare import (M_MSUN, T_MYR, E_ERG, header_names, load_rows,
                            later_wins, load_loop_time)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,9 +38,9 @@ PHASES = ["CNM", "UNM", "WNM", "WHIM", "HIM"]
 RUNS = [
     dict(key="mhd", label="MHD", name="mhd-ncr-8pc", job="mhd-ncr-8pc",
          box="1024 × 1024 × 6144 pc", grid="128 × 128 × 768", nodes=4),
-    # CRMHD: 16 pc to t = 200; its t = 100 restart file (t100/) is refined to 8 pc with tigris_tools
+    # CRMHD: 16 pc to t = 500 (extended from 200 on 2026-12-09); its t = 100 restart file (t100/) is refined to 8 pc with tigris_tools
     dict(key="crmhd", label="CRMHD 16 pc", name="crmhd-ncr-16pc", job="crncr-16pc",
-         box="1024 × 1024 × 12288 pc", grid="64 × 64 × 768", nodes=1, tlim=200.0),
+         box="1024 × 1024 × 12288 pc", grid="64 × 64 × 768", nodes=1, tlim=500.0),
     # CRMHD 8 pc: the 16 pc t = 150 restart file (00014) refined with tigris_tools, to t = 500
     dict(key="crmhd8", label="CRMHD 8 pc", name="crmhd-ncr-8pc-t150", job="crncr-8pc",
          box="1024 × 1024 × 12288 pc", grid="128 × 128 × 1536", nodes=8,

@@ -22,7 +22,7 @@
 #
 # Runs the production input (athinput.tigress_ncr) at 16 pc in a box twice as tall as
 # the MHD run's, up to t = TLIM (code units; 100 for the start of the tall-box CRMHD run,
-# extended to 200 on 2026-12-06):
+# extended to 200 on 2026-12-06 and to 500 on 2026-12-09):
 #   64x64x768 over 1024x1024x12288 pc (|z| <= 6144 pc), 32^3 blocks
 #   -> 2*2*24 = 96 blocks -> 96 ranks (1 block/rank) = 1 full node.
 # The t = 100 restart file is then refined to 8 pc with tigris_tools (every 32^3 block -> eight 32^3
@@ -48,7 +48,8 @@
 #     TAG : suffix of the run-directory name
 #   env CC      : toolchain [default: DEFAULT_TOOLCHAIN of env.sh]
 #   env RUNBASE : parent of the run directory [default: /scratch/gpfs/$USER/tigress_ncr]
-#   env WORKTREE   : tigris worktree the exe was built from [default: ncr-prod]
+#   env WORKTREE   : tigris worktree the exe was built from [default: ncr-prod-cr, i.e.
+#                    tigris-master 711168dec with the CR optimizations #400/#401, since 2026-12-09]
 #   env EXE_SUFFIX : --exe_suffix of the build [default: prod, i.e.
 #                    tigris_ncr_crmhd-fft-icpx-prod.exe; EXE_SUFFIX= for no suffix]
 #   env STALL_MIN  : minutes without new Athena stdout before the step counts as hung; the
@@ -57,7 +58,7 @@
 #   env RESUBMIT   : 0 runs a single segment: no resubmission on the walltime exit [default: 1]
 #   env ATH_WALL   : Athena's walltime soft limit (-t) [default: 23:30:00]
 #   env EXTRA_PARAMS : more runtime parameters, appended on a fresh start
-#   env TLIM       : time limit, also applied on a restart [default: 200]
+#   env TLIM       : time limit, also applied on a restart [default: 500]
 #   env RST_KEEP_DT: keep the numbered restart files at multiples of this time [default: 50]
 #   Debug test (the stellar-debug QOS takes jobs of <= 30 min):
 #     RESUBMIT=0 ATH_WALL=00:15:00 sbatch --time=00:30:00 <this script> "" -dbg
@@ -70,7 +71,7 @@ physics=crmhd
 grav=fft
 prob=tigress_ncr
 PID=TIGRESS_NCR
-WORKTREE=${WORKTREE:-ncr-prod}
+WORKTREE=${WORKTREE:-ncr-prod-cr}
 EXE_SUFFIX=${EXE_SUFFIX-prod}
 SRCDIR=$HOME/tigris/.worktrees/$WORKTREE  # worktree the exe was built from (10-column cooling table)
 SCRIPTDIR=$HOME/tigris_scripts/$prob         # holds athinput.$prob
@@ -87,7 +88,7 @@ EXEPATH=${SLURMDIR}/$EXE
 INPUT=${SCRIPTDIR}/athinput.${prob}
 
 # --- 16 pc, box height doubled, stop at t = 100 with a restart file every 10 ----
-TLIM=${TLIM:-200}
+TLIM=${TLIM:-500}
 RST_DT=10
 RST_KEEP_DT=${RST_KEEP_DT:-50}
 HIRES="mesh/nx1=64 mesh/nx2=64 mesh/nx3=768 mesh/x3min=-6144 mesh/x3max=6144 time/tlim=$TLIM output4/dt=$RST_DT"

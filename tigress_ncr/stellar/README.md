@@ -130,6 +130,27 @@ mismatch: ranks of the first node in `CalculateSFR`'s Allreduce, the others in
 `ParticleManager::GetTotalNumber`. The intranode `pt2pt` setting did not stop it. The Open MPI
 run has passed t = 170 without a hang. Use `CC=icpx-impi` to run the Intel MPI build.
 
+### CRMHD executable with the CR optimizations (2026-12-09)
+
+`tigris_ncr_crmhd-fft-icpx-prod.exe` is now built from `tigris-master` 711168dec (worktree
+`ncr-prod-cr`), which adds the CR optimizations of #400/#401 (vectorized CR opacity, transport
+and source terms; ion cache refreshed once per step) to the production code of `ncr-prod`.
+The previous build (`ncr-prod` 3171972e0) is kept as `tigris_ncr_crmhd-fft-icpx-prod-3171972e0.exe`.
+The CRMHD scripts now default to `WORKTREE=ncr-prod-cr` (its data tables are identical);
+the MHD run keeps the `ncr-prod` build.
+
+A/B test: two 22-minute restarts of the 16 pc run from its t = 200 restart file, one node each:
+
+| s/cycle | old (3171972e0) | new (711168dec) | new/old |
+|---|---|---|---|
+| Total | 0.368 | 0.355 | 0.965 |
+| TimeIntegrator | 0.226 | 0.216 | 0.954 |
+| task CalculateCRFlux | | | 0.887 |
+| task CROpacity | | | 0.822 |
+| task AddSourceTermsCR | | | 0.557 |
+
+After 0.8 Myr (about 3300 cycles), energies and mass agree to 5e-5 relative and dt is identical.
+
 ## Build
 
 ```bash
