@@ -89,8 +89,6 @@ gamma           = 1.666666666667 # gamma = C_p/C_v
 iso_sound_speed = 1.00           # equavalent to sqrt(gamma*p/d) for p=0.1, d=1
 neighbor_flooring = true
 fofc              = true
-fofc_shear        = false
-fofc_full         = false
 prolonged_fofc    = false  # no FOFC on the cells next to the flagged ones
 fofc_ct_predict   = true   # FOFC tests the field of the CT update (fofc-ct-predict)
 dfloor            = 1.e-8
@@ -112,13 +110,10 @@ qshear     = 1       # shear rate
 Omega0     = 0.028   # angular velocity of the system
 shboxcoord = 1       # 1=xy (default); 2=xz
 shear_scheme    = split   # shear-periodic boundary: remap (default) or split (split face)
-shear_split_emf = mortar  # split face: outer-face EMF from the inner face's overlap (needs
-                          # rk2/vl2 and OAorder = 0)
-shear_split_cr  = true    # split face for the CR flux too (CRMHD; needs OAorder = 0)
 
 <ray_tracing>
 ray_tracing   = true    # true or false
-rayt_sparse   = false   # solve RT on the warm/cold hyperbolic cadence (dt_hyperbolic_wc); ART+NCR only
+rayt_sparse   = true    # solve RT on the warm/cold hyperbolic cadence (dt_hyperbolic_wc); ART+NCR only
 rays_per_cell = 4.0     # Nominal angular resolution (can be a real number)
 healpix_lev_min = 4     # HealPix level at creation
 nexit_max     = 100     # Maximum number of rays to send to neighbor ranks (MPI only)
@@ -267,7 +262,7 @@ valfven_flag         = 1
 obs_spectrum_flag    = 1
 postprocess_flag     = 0
 coll_ion_flag        = 1
-photchem_flag        = 0    # 1: ion and neutral densities from NCR photochemistry
+photchem_flag        = 1    # 1: ion and neutral densities from NCR photochemistry
 
 ecfloor              = 1e-18
 sigma                = 1e-25
