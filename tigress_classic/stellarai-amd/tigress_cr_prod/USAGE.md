@@ -12,7 +12,7 @@ Repository `~/tigris`, worktree `~/tigris/.worktrees/tigress_cr_prod`. It is bui
 | `tigris-master` @ `6a868d99b` (2026-12-10) | mortar split shear face (#394, #407), FOFC tested with the field of the CT update (#396), CT-consistent energy flux (#397), CR multi-bin (#392), CR losses (#401), particle AMR fixes (#384), ... |
 | `prod-extra-fixes` | sink merge across the shear boundary (`973466b68`), restart of a build without dual energy from a dual-energy restart (`551910f97`), 1 MB restart header (`d0403411b`), particles received in a fixed neighbor order (particle part of `62ece165f`) |
 | `bdb61b10f` (only on this branch) | CR loss rate and nonlinear Landau damping as in the mortarprod runs (see below) |
-| `bound-face-momentum` (`3cbbb7af9`) | `<time>/bound_face_momentum`: PLM/PPM face momenta clamped to the 3-cell stencil range (#416) |
+| `bound-face-momentum` (`3cbbb7af9`, `9d79f9f89`) | `<time>/bound_face_momentum`: PLM/PPM face momenta kept monotone in the cell momenta, i.e. between the momenta of the cell and its neighbor across each face, and equal to the cell's at a local extremum (#416) |
 
 ### What differs from the mortarprod runs
 
@@ -21,8 +21,8 @@ The mortarprod runs were built from `c949d0632` (CRMHD) and `1ea410118` (MHD).
 - **The same as the mortarprod runs:** the CR loss rate, the nonlinear Landau damping, the sink merge across the shear boundary, and restarts from dual-energy checkpoints.
 - **Switched on by the input** (`athinput.new_options`):
   - FOFC tests the field of the CT update (`fofc_ct_predict`);
-  - the CT-consistent energy flux (`ct_energy_flux`);
-  - the bounded face momentum (`bound_face_momentum`).
+  - the CT-consistent energy flux (`ct_energy_flux`).
+- **Off by the input, as in the mortarprod runs:** the bounded face momentum (`bound_face_momentum = false`, the build default; set explicitly in `athinput.new_options`).
 - **Master's code, which no option controls:**
   - the outer-face mortar EMFs, interpolated differently;
   - the piece solve on the rows beyond each MeshBlock on the inner shear face;
@@ -85,7 +85,7 @@ with `-i` at every start and continuation.
    | `<hydro>` `ct_method` | `ctc` | (original: `uct_hlld`) |
    | `<hydro>` `fofc_ct_predict` | `true` | `true` |
    | `<field>` `ct_energy_flux` | `true` | `false` |
-   | `<time>` `bound_face_momentum` | `true` | `false` |
+   | `<time>` `bound_face_momentum` | `false` | `false` |
 
 Some options are left out because their defaults are those of the mortarprod runs:
 - `shear_split_recon` = 2, the default because it follows `xorder`;

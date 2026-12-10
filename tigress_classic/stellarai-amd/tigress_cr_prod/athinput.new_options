@@ -16,5 +16,5 @@ fofc_ct_predict     = true   # default true with FOFC and MHD (PR 396): FOFC tes
 ct_energy_flux      = true   # default false (PR 397): energy flux at the faces from the
                              # corner EMFs (CT-consistent Poynting flux); mortarprod: off
 <time>
-bound_face_momentum = true   # default false (3cbbb7af9, #416): clamp PLM/PPM face momenta to
-                             # the 3-cell stencil range; mortarprod: did not exist
+bound_face_momentum = false  # default false (#416): keep PLM/PPM face momenta monotone in the
+                             # cell momenta; off, as in the mortarprod runs (did not exist)
