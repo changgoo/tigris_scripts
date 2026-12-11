@@ -123,7 +123,7 @@ for _p, _ph, _job, _rst, _orig in (
         "restarts": f"the LGR4 {_P} mortar rerun's {_rst}",
         "runs": {
             f"{_p}_new": (f"{_P}, mortar + CT energy", _ph, "mortar",
-                          f"{TC}/LGR4-{_ph}-8pc-mortarprod3-t400", _job,
+                          f"{PRJ}/LGR4-{_ph}-8pc-mortarprod3-t400", _job,   # moved from /scratch
                           # restarted from another run's checkpoint, so its history has no
                           # header: the columns are the mortar rerun's (checked, 117 columns)
                           {"hdr": f"{BACKUP}/LGR4-{_ph}-8pc-mortarprod-t250/TIGRESS.hst"}),
