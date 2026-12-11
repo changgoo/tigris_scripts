@@ -26,8 +26,8 @@
 # Accuracy (MG vs FFT): every run also writes rho and phi (HDF5, single precision) at the end
 # of its first cycle (identical density in both runs; MG's first solve has niteration_init
 # V-cycles from zero) and every 50 cycles (MGI warm starts; the density of the two runs
-# drifts apart slowly, which the comparison reports too): TIGRESS.acc.00000.athdf (first
-# cycle), TIGRESS.acc.00001.athdf, ... Outputs
+# drifts apart slowly, which the comparison reports too): TIGRESS.acc1.00000.athdf (first
+# cycle) and TIGRESS.acc.NNNNN.athdf (at multiples of 50 in ncycle). Outputs
 # run inside the loop timer "All": the analysis drops the windows that hold them (the gravity
 # timer has no output work, as output_gasonly_potential=false).
 #
@@ -39,7 +39,7 @@
 # Usage (options through -v):
 #   qsub mg_scaling.pbs                       # all: 16/8/4 pc, fft and mg, niteration=2
 #   start-up test, 16 pc only (1 node): qsub -l select=1:ncpus=256:mpiprocs=256:model=tur_ath \
-#       -l walltime=00:30:00 -v RES=16pc,NCYC=30,SHOW_DEFECT=true,MG_ITER="threshold=0" mg_scaling.pbs
+#       -l walltime=00:30:00 -v RES=16pc,NCYC=60 mg_scaling.pbs
 #   RES       : resolutions to run [16pc 8pc 4pc]
 #   SOLVERS   : fft and/or mg [fft mg]
 #   NCYC      : cycles per run [100]
@@ -114,19 +114,28 @@ run_one() {
     local params="time/nlim=$((ncyc0 + NCYC)) time/ncycle_out_timing=10 job/output_timing=true"
     params+=" gravity/output_gasonly_potential=false gravity/solve_grav_hyperbolic_dt=false"
     params+=" restart/strict_restart=false"
-    # rho and phi for the accuracy comparison: end of the first cycle, then every 50 cycles.
-    # At a restart ParameterInput::ForwardNextTime needs dt in every output block; a block
-    # without next_time gets one rounded down below the start time (written at the end of
-    # the first cycle), and dt = 1e10 then keeps the time trigger off. A next_time given
-    # here would be pushed dt further.
+    # rho and phi for the accuracy comparison. At a restart ParameterInput::ForwardNextTime
+    # needs dt in every output block, and the Outputs constructor refuses dt > 0 together
+    # with dcycle:
+    #   output8 (TIGRESS.acc.NNNNN): dcycle = 50, dt = -1 (no time trigger);
+    #   output9 (TIGRESS.acc1.00000): end of the first cycle. A block without next_time gets
+    #     one rounded down below the start time, so it writes at the first MakeOutputs, and
+    #     dt = 1e10 keeps it from writing again. (A next_time given here would be pushed dt
+    #     further by ForwardNextTime.)
     cat > athinput.add <<EOF
 <output8>
 file_type = hdf5
 variable  = d,phi
 id        = acc
 xdmf      = 0
-dt        = 1e10
+dt        = -1
 dcycle    = 50
+<output9>
+file_type = hdf5
+variable  = d,phi
+id        = acc1
+xdmf      = 0
+dt        = 1e10
 EOF
     local inputs="-i athinput.add"   # athena reads one -i file: the MG block is appended
     if [ "$solver" == mg ]; then
@@ -161,7 +170,10 @@ EOF
         job_wall=$((T1 - T0)) \
         opts="${MG_ITER:+$([ "$solver" == mg ] && echo "$MG_ITER exact=$MG_EXACT")}" > summary.txt
     cat summary.txt >> "$RESULTS"
-    echo "$(date +%T) $name rc=$rc wall=$((T1 - T0))s $(grep -oE '(s_cycle|grav)=[^ ]*' summary.txt | tr '\n' ' ')"
+    # athena can stop on a fatal error with exit code 0: no timing file means it failed
+    local status=ok
+    [[ $rc -ne 0 || ! -s $PID.loop_time.txt ]] && status="FAILED ($(grep -m1 -h 'FATAL ERROR' -A1 out.txt err.txt | tail -1))"
+    echo "$(date +%T) $name rc=$rc wall=$((T1 - T0))s $status $(grep -oE '(s_cycle|grav)=[^ ]*' summary.txt | tr '\n' ' ')"
     [ "${KEEP_RST:-0}" == "1" ] || rm -f $PID.final.rst
     rm -f "./$exe"
 }

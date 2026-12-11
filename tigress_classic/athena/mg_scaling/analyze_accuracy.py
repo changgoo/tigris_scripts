@@ -2,7 +2,7 @@
 """Accuracy of the multigrid potential against BlockFFT, from the rho/phi dumps of mg_scaling.pbs.
 
 For each resolution, the FFT and MG runs of one job and repeat are paired, and each dump the
-two have in common (TIGRESS.acc.00000.athdf: end of the first cycle; TIGRESS.acc.0000N.athdf:
+two have in common (TIGRESS.acc1.00000.athdf: end of the first cycle; TIGRESS.acc.NNNNN.athdf:
 every 50 cycles) is compared over the active cells:
 
   phi   dphi = phi_mg - phi_fft. Its mean (a gauge offset; none is expected, as both solve
