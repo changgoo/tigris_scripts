@@ -20,6 +20,7 @@ import re
 import statistics
 
 import numpy as np
+from pathlib import Path
 from tigris_tools.timing_analysis import load_loop_time, load_task_time
 
 MG_LINE = re.compile(r"\[Multigrid\] ncycle=(\d+) V-cycles=(\d+) rms defect: "
@@ -36,7 +37,7 @@ def run_timing(rundir):
     if not os.path.exists(loop_path):
         return {"name": name, "res": res, "solver": solver, "job": job, "rep": int(rep),
                 "ok": False}
-    loop = load_loop_time(loop_path)
+    loop = load_loop_time(Path(loop_path))
     nr = int(loop["Nblocks"][0])
     ncyc = loop["ncycle"]
     use = np.ones(ncyc.size, bool)
@@ -57,7 +58,7 @@ def run_timing(rundir):
     tasks = {}
     task_path = os.path.join(rundir, "TIGRESS.task_time.txt")
     if os.path.exists(task_path):
-        tl = load_task_time(task_path)
+        tl = load_task_time(Path(task_path))
         for tname, t in tl.items():
             cyc = np.unique(t.ncycle)
             per = float(np.median(np.diff(cyc))) if cyc.size > 1 else 10.0
