@@ -1,0 +1,198 @@
+#!/bin/bash
+#PBS -N mg-scaling
+#PBS -q devel
+#PBS -W group_list=s2800
+#PBS -l select=24:ncpus=256:mpiprocs=256:model=tur_ath
+#PBS -l place=scatter:excl:group=cabinet
+#PBS -l walltime=01:00:00
+#PBS -j oe
+#
+# Self-gravity weak-scaling test, BlockFFT vs the native shear-periodic multigrid, on the
+# LGR4 CRMHD production state (4 pc restart at t = 565, coarsened to 8 and 16 pc by
+# coarsen_LGR4_crmhd.pbs), 32^3 meshblocks, one meshblock per rank:
+#   16 pc   64x64x768    96 ranks   1 node  (96 ranks on the node: 6 per CCD)
+#    8 pc 128x128x1536  768 ranks   3 nodes (256 per node)
+#    4 pc 256x256x3072 6144 ranks  24 nodes (256 per node)
+# Both executables come from one source tree (build.sh): tigris_crmhd-{blockfft,mg}-gcc-mgscale.
+# Each run restarts the checkpoint for NCYC cycles with job/output_timing and
+# time/ncycle_out_timing=10; ../../../tigress_ncr/bench/parse_loop_time.py reduces the
+# timing file (first, partial window skipped: it holds the start-up and, for MG, the first
+# solve from zero with niteration_init V-cycles) to one line in results.txt
+# (s_cycle, and grav = SelfGravity, as rank-mean/slowest-rank seconds per cycle).
+#
+# Two waves: the 16 and 8 pc runs at the same time on disjoint nodes (4 nodes per solver,
+# 8 for both), then the 4 pc runs one after the other on all 24 nodes.
+#
+# Accuracy (MG vs FFT): every run also writes rho and phi (HDF5, single precision) at the end
+# of its first cycle (identical density in both runs; MG's first solve has niteration_init
+# V-cycles from zero) and every 50 cycles (MGI warm starts; the density of the two runs
+# drifts apart slowly, which the comparison reports too): TIGRESS.acc.00000.athdf (first
+# cycle), TIGRESS.acc.00001.athdf, ... Outputs
+# run inside the loop timer "All": the analysis drops the windows that hold them (the gravity
+# timer has no output work, as output_gasonly_potential=false).
+#
+# Gravity options of every run: output_gasonly_potential=false (no extra solve before
+# outputs), solve_grav_hyperbolic_dt=false (the checkpoint has true for both).
+# MG runs add a <gravity> block (written below into athinput.add) with MG_ITER as its V-cycle
+# control (threshold or niteration, required) and mg_exact_coarsest=$MG_EXACT.
+#
+# Usage (options through -v):
+#   qsub mg_scaling.pbs                       # all: 16/8/4 pc, fft and mg, niteration=2
+#   start-up test, 16 pc only (1 node): qsub -l select=1:ncpus=256:mpiprocs=256:model=tur_ath \
+#       -l walltime=00:30:00 -v RES=16pc,NCYC=30,SHOW_DEFECT=true,MG_ITER="threshold=0" mg_scaling.pbs
+#   RES       : resolutions to run [16pc 8pc 4pc]
+#   SOLVERS   : fft and/or mg [fft mg]
+#   NCYC      : cycles per run [100]
+#   REPEATS   : runs per (resolution, solver) [1]
+#   MG_ITER   : "niteration=<n>" or "threshold=<eps>" (0: converge to stall) [niteration=2]
+#   MG_EXACT  : <gravity>/mg_exact_coarsest [true]
+#   SHOW_DEFECT: <gravity>/show_defect, one line per solve in out.txt [true; the fixed-count
+#              solve computes the defect norm anyway]
+#   KEEP_RST  : 1 = keep TIGRESS.final.rst (written at the end of every run)
+
+RES=${RES:-16pc 8pc 4pc}
+SOLVERS=${SOLVERS:-fft mg}
+NCYC=${NCYC:-100}
+REPEATS=${REPEATS:-1}
+MG_ITER=${MG_ITER:-niteration=2}
+MG_EXACT=${MG_EXACT:-true}
+SHOW_DEFECT=${SHOW_DEFECT:-true}
+CC=gcc
+PID=TIGRESS
+
+HERE=$HOME/tigris_scripts/tigress_classic/athena/mg_scaling
+PBSDIR=$HOME/tigris_scripts/tigress_classic/athena
+BENCHDIR=$HOME/tigris_scripts/tigress_ncr/bench
+TBLDIR=$HOME/tigris/.worktrees/cr_prod-native-mg/inputs/tables
+RSTDIR=/nobackup/$USER/mg_scaling/rst
+RUNBASE=/nobackup/$USER/mg_scaling/runs
+RESULTS=$HERE/results.txt
+JOBID=${PBS_JOBID%%.*}
+PY=/usr/bin/python3   # the system python: env.sh drops ~/myenv from PATH
+
+if [[ " $SOLVERS " == *" mg "* && -z $MG_ITER ]]; then
+    echo "ERROR: set MG_ITER (threshold=<eps> or niteration=<n>) for the mg runs"; exit 1
+fi
+case $MG_ITER in ""|threshold=*|niteration=*) ;; *) echo "ERROR: bad MG_ITER $MG_ITER"; exit 1 ;; esac
+
+type module > /dev/null 2>&1 || source /opt/cray/pe/modules/3.2.11.7/init/bash
+source "$PBSDIR/env.sh"
+load_toolchain "$CC" || exit 1
+export OMP_NUM_THREADS=1 FI_PROVIDER=cxi
+mapfile -t NODES < <(sort -u "$PBS_NODEFILE")
+echo "$(date) job $JOBID: ${#NODES[@]} nodes: ${NODES[*]}"
+echo "RES=$RES SOLVERS=$SOLVERS NCYC=$NCYC REPEATS=$REPEATS MG_ITER=$MG_ITER MG_EXACT=$MG_EXACT"
+
+# rst_header <file>: nblocks ncycle time
+rst_header() {
+    $PY -c "
+import struct, sys
+b = open(sys.argv[1], 'rb').read(1 << 20)
+p = b.index(b'\n', b.index(b'<par_end>')) + 1
+print(struct.unpack('i', b[p:p + 4])[0], struct.unpack('i', b[p + 136:p + 140])[0],
+      repr(struct.unpack('d', b[p + 120:p + 128])[0]))" "$1"
+}
+
+# run_one <res> <solver> <rep> <first node index> <nodes>
+run_one() {
+    local res=$1 solver=$2 rep=$3 n0=$4 nn=$5
+    local rst=$RSTDIR/LGR4_crmhd-$res-mb32.t565.rst
+    local grav=$([ "$solver" == fft ] && echo blockfft || echo mg)
+    local exe=tigris_crmhd-$grav-$CC-mgscale.exe
+    local name=$res-$solver-$JOBID.r$rep
+    local rundir=$RUNBASE/$name
+    [ -f "$rst" ] || { echo "$name: missing $rst"; return; }
+    [ -x "$PBSDIR/$exe" ] || { echo "$name: missing $PBSDIR/$exe (build.sh)"; return; }
+    local nb ncyc0 t0
+    read -r nb ncyc0 t0 < <(rst_header "$rst")
+    local ppn=$(( (nb + nn - 1) / nn ))
+    (( nb % nn == 0 && ppn <= 256 )) || { echo "$name: $nb ranks do not fit $nn nodes"; return; }
+    local hosts=$(IFS=,; echo "${NODES[*]:$n0:$nn}")
+    mkdir -p "$rundir" && cd "$rundir" || return
+    cp "$PBSDIR/$exe" "$PBSDIR/${exe%.exe}.buildinfo" .
+    cp "$TBLDIR/tigress_coolftn.txt" "$TBLDIR/Z014_GenevaV00.txt" .
+    local params="time/nlim=$((ncyc0 + NCYC)) time/ncycle_out_timing=10 job/output_timing=true"
+    params+=" gravity/output_gasonly_potential=false gravity/solve_grav_hyperbolic_dt=false"
+    params+=" restart/strict_restart=false"
+    # rho and phi for the accuracy comparison: end of the first cycle, then every 50 cycles.
+    # At a restart ParameterInput::ForwardNextTime needs dt in every output block; a block
+    # without next_time gets one rounded down below the start time (written at the end of
+    # the first cycle), and dt = 1e10 then keeps the time trigger off. A next_time given
+    # here would be pushed dt further.
+    cat > athinput.add <<EOF
+<output8>
+file_type = hdf5
+variable  = d,phi
+id        = acc
+xdmf      = 0
+dt        = 1e10
+dcycle    = 50
+EOF
+    local inputs="-i athinput.add"   # athena reads one -i file: the MG block is appended
+    if [ "$solver" == mg ]; then
+        cat >> athinput.add <<EOF
+<gravity>
+mgmode            = MGI
+${MG_ITER%%=*} = ${MG_ITER#*=}
+mg_exact_coarsest = $MG_EXACT
+show_defect       = $SHOW_DEFECT
+ix1_bc            = shear_periodic
+ox1_bc            = shear_periodic
+ix2_bc            = periodic
+ox2_bc            = periodic
+ix3_bc            = user
+ox3_bc            = user
+mg_fft_faces      = true
+EOF
+
+    fi
+    local launch="$MPI_LAUNCH --hosts $hosts -n $nb --ppn $ppn --cpu-bind $(cpu_bind "$ppn")"
+    {
+        echo "run $name: $rst (t = $t0, cycle $ncyc0), $nb ranks on $nn nodes ($hosts)"
+        echo "exe=$exe ($(sed -n 's/^commit: *//p' "${exe%.exe}.buildinfo"))"
+        echo "params=$params $inputs"
+        echo "launch=$launch"
+    } > run.txt
+    local T0=$(date +%s)
+    $launch "./$exe" -r "$rst" $inputs -t 00:40:00 $params 1> out.txt 2> err.txt
+    local rc=$? T1=$(date +%s)
+    $PY "$BENCHDIR/parse_loop_time.py" $PID.loop_time.txt \
+        machine=athena res=$res solver=$solver nranks=$nb nodes=$nn job=$JOBID.r$rep rc=$rc \
+        job_wall=$((T1 - T0)) \
+        opts="${MG_ITER:+$([ "$solver" == mg ] && echo "$MG_ITER exact=$MG_EXACT")}" > summary.txt
+    cat summary.txt >> "$RESULTS"
+    echo "$(date +%T) $name rc=$rc wall=$((T1 - T0))s $(grep -oE '(s_cycle|grav)=[^ ]*' summary.txt | tr '\n' ' ')"
+    [ "${KEEP_RST:-0}" == "1" ] || rm -f $PID.final.rst
+    rm -f "./$exe"
+}
+
+# wave 1: 16 and 8 pc together on disjoint nodes; wave 2: 4 pc on all 24 nodes
+declare -A NNODES=([16pc]=1 [8pc]=3 [4pc]=24)
+for rep in $(seq 1 "$REPEATS"); do
+    next=0
+    for res in 16pc 8pc; do
+        [[ " $RES " == *" $res "* ]] || continue
+        for solver in $SOLVERS; do
+            nn=${NNODES[$res]}
+            if (( next + nn > ${#NODES[@]} )); then wait; next=0; fi
+            run_one "$res" "$solver" "$rep" "$next" "$nn" &
+            next=$((next + nn))
+        done
+    done
+    wait
+    if [[ " $RES " == *" 4pc "* ]]; then
+        if (( ${#NODES[@]} < 24 )); then echo "4pc needs 24 nodes"; else
+            for solver in $SOLVERS; do run_one 4pc "$solver" "$rep" 0 24; done
+        fi
+    fi
+done
+echo "$(date) runs done"
+
+# Analysis on this node: timing (loop phases, task lists, MG V-cycles) and MG vs FFT accuracy
+APY=/home1/ckim14/myenv/bin/python
+export OMP_NUM_THREADS=16
+$APY "$HERE/analyze_timing.py" "$RUNBASE" "$JOBID" --out "$RUNBASE/timing-$JOBID.json"
+if [[ " $SOLVERS " == *" fft "* && " $SOLVERS " == *" mg "* ]]; then
+    $APY "$HERE/analyze_accuracy.py" "$RUNBASE" "$JOBID" --out "$RUNBASE/accuracy-$JOBID.json"
+fi
+echo "$(date) done"
