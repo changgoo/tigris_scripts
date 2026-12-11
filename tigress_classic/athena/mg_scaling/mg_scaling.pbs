@@ -20,8 +20,16 @@
 # solve from zero with niteration_init V-cycles) to one line in results.txt
 # (s_cycle, and grav = SelfGravity, as rank-mean/slowest-rank seconds per cycle).
 #
-# Two waves: the 16 and 8 pc runs at the same time on disjoint nodes (4 nodes per solver,
-# 8 for both), then the 4 pc runs one after the other on all 24 nodes.
+# Solvers: fft (BlockFFT, as in production), mg (native multigrid, MG_ITER V-cycles per solve)
+# and mgconv (the same multigrid converged to stall, threshold = 0: the accuracy reference
+# that separates the discretisation difference from the iteration error of mg).
+# Two waves: the 16 and 8 pc runs at the same time on disjoint nodes (4 nodes per solver),
+# then the 4 pc runs one after the other on all 24 nodes.
+#
+# Network: FI_CXI_RX_MATCH_MODE=hybrid for every run (default here; the 4 pc mg run of job
+# 285683 died in its set-up with "LE exhaustion during flow control,
+# FI_CXI_RX_MATCH_MODE=[hybrid|software] is required"; hybrid did not change timings at 512
+# ranks in the 2026-10 Athena benchmark). It is recorded in results.txt as opts.
 #
 # Accuracy (MG vs FFT): every run also writes rho and phi (HDF5, single precision) at the end
 # of its first cycle (identical density in both runs; MG's first solve has niteration_init
@@ -37,11 +45,11 @@
 # control (threshold or niteration, required) and mg_exact_coarsest=$MG_EXACT.
 #
 # Usage (options through -v):
-#   qsub mg_scaling.pbs                       # all: 16/8/4 pc, fft and mg, niteration=2
+#   qsub mg_scaling.pbs          # all: 16/8/4 pc; fft, mg (niteration=2) and mgconv
 #   start-up test, 16 pc only (1 node): qsub -l select=1:ncpus=256:mpiprocs=256:model=tur_ath \
 #       -l walltime=00:30:00 -v RES=16pc,NCYC=60 mg_scaling.pbs
 #   RES       : resolutions to run [16pc 8pc 4pc]
-#   SOLVERS   : fft and/or mg [fft mg]
+#   SOLVERS   : any of fft mg mgconv [fft mg mgconv]
 #   NCYC      : cycles per run [100]
 #   REPEATS   : runs per (resolution, solver) [1]
 #   MG_ITER   : "niteration=<n>" or "threshold=<eps>" (0: converge to stall) [niteration=2]
@@ -49,9 +57,10 @@
 #   SHOW_DEFECT: <gravity>/show_defect, one line per solve in out.txt [true; the fixed-count
 #              solve computes the defect norm anyway]
 #   KEEP_RST  : 1 = keep TIGRESS.final.rst (written at the end of every run)
+#   FI_CXI_RX_MATCH_MODE: libfabric CXI receive matching [hybrid]
 
 RES=${RES:-16pc 8pc 4pc}
-SOLVERS=${SOLVERS:-fft mg}
+SOLVERS=${SOLVERS:-fft mg mgconv}
 NCYC=${NCYC:-100}
 REPEATS=${REPEATS:-1}
 MG_ITER=${MG_ITER:-niteration=2}
@@ -78,10 +87,11 @@ case $MG_ITER in ""|threshold=*|niteration=*) ;; *) echo "ERROR: bad MG_ITER $MG
 type module > /dev/null 2>&1 || source /opt/cray/pe/modules/3.2.11.7/init/bash
 source "$PBSDIR/env.sh"
 load_toolchain "$CC" || exit 1
-export OMP_NUM_THREADS=1 FI_PROVIDER=cxi
+export OMP_NUM_THREADS=1 FI_PROVIDER=cxi FI_CXI_RX_MATCH_MODE=${FI_CXI_RX_MATCH_MODE:-hybrid}
 mapfile -t NODES < <(sort -u "$PBS_NODEFILE")
 echo "$(date) job $JOBID: ${#NODES[@]} nodes: ${NODES[*]}"
-echo "RES=$RES SOLVERS=$SOLVERS NCYC=$NCYC REPEATS=$REPEATS MG_ITER=$MG_ITER MG_EXACT=$MG_EXACT"
+echo "RES=$RES SOLVERS=$SOLVERS NCYC=$NCYC REPEATS=$REPEATS MG_ITER=$MG_ITER MG_EXACT=$MG_EXACT" \
+     "FI_CXI_RX_MATCH_MODE=$FI_CXI_RX_MATCH_MODE"
 
 # rst_header <file>: nblocks ncycle time
 rst_header() {
@@ -138,11 +148,12 @@ xdmf      = 0
 dt        = 1e10
 EOF
     local inputs="-i athinput.add"   # athena reads one -i file: the MG block is appended
-    if [ "$solver" == mg ]; then
+    local iter=$([ "$solver" == mgconv ] && echo threshold=0 || echo "$MG_ITER")
+    if [ "$solver" != fft ]; then
         cat >> athinput.add <<EOF
 <gravity>
 mgmode            = MGI
-${MG_ITER%%=*} = ${MG_ITER#*=}
+${iter%%=*} = ${iter#*=}
 mg_exact_coarsest = $MG_EXACT
 show_defect       = $SHOW_DEFECT
 ix1_bc            = shear_periodic
@@ -168,7 +179,7 @@ EOF
     $PY "$BENCHDIR/parse_loop_time.py" $PID.loop_time.txt \
         machine=athena res=$res solver=$solver nranks=$nb nodes=$nn job=$JOBID.r$rep rc=$rc \
         job_wall=$((T1 - T0)) \
-        opts="${MG_ITER:+$([ "$solver" == mg ] && echo "$MG_ITER exact=$MG_EXACT")}" > summary.txt
+        opts="rx=$FI_CXI_RX_MATCH_MODE$([ "$solver" != fft ] && echo " $iter exact=$MG_EXACT")" > summary.txt
     cat summary.txt >> "$RESULTS"
     # athena can stop on a fatal error with exit code 0: no timing file means it failed
     local status=ok
@@ -204,7 +215,7 @@ echo "$(date) runs done"
 APY=/home1/ckim14/myenv/bin/python
 export OMP_NUM_THREADS=16
 $APY "$HERE/analyze_timing.py" "$RUNBASE" "$JOBID" --out "$RUNBASE/timing-$JOBID.json"
-if [[ " $SOLVERS " == *" fft "* && " $SOLVERS " == *" mg "* ]]; then
+if [[ " $SOLVERS " == *" fft "* || " $SOLVERS " == *" mgconv "* ]]; then
     $APY "$HERE/analyze_accuracy.py" "$RUNBASE" "$JOBID" --out "$RUNBASE/accuracy-$JOBID.json"
 fi
 echo "$(date) done"

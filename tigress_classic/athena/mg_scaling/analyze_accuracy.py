@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Accuracy of the multigrid potential against BlockFFT, from the rho/phi dumps of mg_scaling.pbs.
 
-For each resolution, the FFT and MG runs of one job and repeat are paired, and each dump the
-two have in common (TIGRESS.acc1.00000.athdf: end of the first cycle; TIGRESS.acc.NNNNN.athdf:
-every 50 cycles) is compared over the active cells:
+For each resolution and repeat of one job, the runs are compared in pairs (reference, test):
+(fft, mg), (fft, mgconv) and (mgconv, mg). fft-mgconv is the difference of the two discrete
+operators (and boundary treatments) at convergence, mgconv-mg the iteration error of the
+fixed V-cycle count. Each dump the two have in common (TIGRESS.acc1.00000.athdf: end of the
+first cycle; TIGRESS.acc.NNNNN.athdf: every 50 cycles) is compared over the active cells:
 
   phi   dphi = phi_mg - phi_fft. Its mean (a gauge offset; none is expected, as both solve
         with the same open vertical boundaries) is reported and removed; the rest is
@@ -14,6 +16,10 @@ every 50 cycles) is compared over the active cells:
         sets the vertical equilibrium) and its difference.
   rho   the density difference of the two runs, which grows with time as their states drift
         apart: the phi difference at later dumps holds this drift as well as the solver error.
+        Reported as the rms, the number of cells off by more than 1e-3 and 1e-2, and the
+        place of the largest difference. Sink particles that formed in only one run (from the
+        TIGRESS.par<pid>.csv files) are listed: a different potential can flip a formation.
+  bins  the g error and its share of sum(rho |dg|) in density quantile bins.
 
     analyze_accuracy.py RUNBASE JOBID [--out accuracy.json]
 
@@ -40,13 +46,11 @@ def read_athdf(path, names=("rho", "phi")):
         nx = tuple(int(n) for n in attrs["RootGridSize"])
         bs = tuple(int(n) for n in attrs["MeshBlockSize"])
         loc = f["LogicalLocations"][()]
-        out = {
-            "time": float(attrs["Time"]),
-            "cycle": int(attrs["NumCycles"]),
-            "x1f": f["x1f"][0],
-            "x2f": f["x2f"][0],
-            "x3f": f["x3f"][0],
-        }
+        out = {"time": float(attrs["Time"]), "cycle": int(attrs["NumCycles"])}
+        # global uniform face coordinates (the x?f datasets are per meshblock)
+        for a, key in enumerate(("x1f", "x2f", "x3f")):
+            lo, hi = (float(v) for v in attrs[f"RootGridX{a + 1}"][:2])
+            out[key] = np.linspace(lo, hi, nx[a] + 1)
         vstart = 0
         for dname, nv in zip(dsets, nvars):
             for iv in range(nv):
@@ -99,7 +103,8 @@ def compare(fft, mg):
     r["g_rms_err"] = float(np.sqrt(dg2.mean() / gmag2.mean()))
     r["g_max_err_over_max"] = float(dg.max() / gmag.max())
     r["g_massweighted_err"] = float((rho * dg).sum() / (rho * gmag).sum())
-    r["g_p99_pointwise_rel"] = float(np.percentile(dg / np.maximum(gmag, 1e-30 + 1e-6 * gmag.max()), 99))
+    gfloor = 1e-30 + 1e-6 * gmag.max()
+    r["g_p99_pointwise_rel"] = float(np.percentile(dg / np.maximum(gmag, gfloor), 99))
     # z profiles (interior planes)
     z = fft["z"][1:-1]
     r["z"] = z.tolist()
@@ -113,14 +118,50 @@ def compare(fft, mg):
     rf = fft["rho"].astype(np.float64)
     rm = mg["rho"].astype(np.float64)
     r["rho_rms_rel_diff"] = float(np.sqrt(((rm - rf) ** 2).mean() / (rf**2).mean()))
-    r["rho_max_rel_diff"] = float(np.abs((rm - rf) / rf).max())
+    drel = np.abs((rm - rf) / rf)
+    r["rho_max_rel_diff"] = float(drel.max())
+    r["rho_ncells_diff_1e-3"] = int((drel > 1e-3).sum())
+    r["rho_ncells_diff_1e-2"] = int((drel > 1e-2).sum())
+    kk, jj, ii = np.unravel_index(np.argmax(np.abs(rm - rf)), rf.shape)
+    r["rho_maxdiff_at"] = {
+        "z": float(fft["z"][kk]),
+        "y": float(0.5 * (fft["x2f"][jj] + fft["x2f"][jj + 1])),
+        "x": float(0.5 * (fft["x1f"][ii] + fft["x1f"][ii + 1])),
+        "rho_ref": float(rf[kk, jj, ii]),
+        "rho_test": float(rm[kk, jj, ii]),
+    }
+    del rf, rm, drel
+    # g error by density quantile
+    q = [0, 0.5, 0.9, 0.99, 0.999, 0.9999, 1]
+    edges = np.quantile(rho, q)
+    num = (rho * dg).sum()
+    bins = []
+    for n, (lo, hi) in enumerate(zip(edges[:-1], edges[1:])):
+        m = (rho >= lo) & (rho <= hi)
+        bins.append({"q": [q[n], q[n + 1]], "rho": [float(lo), float(hi)], "n": int(m.sum()),
+                     "median_rel": float(np.median(dg[m] / np.maximum(gmag[m], 1e-300))),
+                     "share_err": float((rho[m] * dg[m]).sum() / num),
+                     "share_mass": float(rho[m].sum() / rho.sum())})
+    r["bins"] = bins
+    zc = np.abs(fft["z"][1:-1])
+    for lab, m in (("mid", zc < 300), ("disk", (zc >= 300) & (zc < 3000)), ("halo", zc >= 3000)):
+        r[f"g_rms_err_{lab}"] = float(np.sqrt(dg2[m].mean() / gmag2[m].mean()))
     # midplane slice of dphi (downsampled to <= 128 x 128) for a figure
     k0 = int(np.argmin(np.abs(fft["z"])))
     s = d[k0]
     step = max(1, s.shape[0] // 128)
-    r["slice_dphi_mid"] = (s[::step, ::step] / np.sqrt((pf_dev**2).mean())).astype(np.float32).tolist()
-    r["slice_phi_mid"] = (pf_dev[k0, ::step, ::step] / np.sqrt((pf_dev**2).mean())).astype(np.float32).tolist()
+    prms = np.sqrt((pf_dev**2).mean())
+    r["slice_dphi_mid"] = (s[::step, ::step] / prms).astype(np.float32).tolist()
+    r["slice_phi_mid"] = (pf_dev[k0, ::step, ::step] / prms).astype(np.float32).tolist()
     return r
+
+
+def sink_ids(rundir):
+    return {int(re.search(r"par(\d+)\.csv$", f).group(1))
+            for f in glob.glob(os.path.join(rundir, "TIGRESS.par*.csv"))}
+
+
+PAIRS = (("fft", "mg"), ("fft", "mgconv"), ("mgconv", "mg"))
 
 
 def main():
@@ -130,27 +171,36 @@ def main():
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
     results = []
-    for fft_dir in sorted(glob.glob(os.path.join(args.runbase, f"*-fft-{args.jobid}.r*"))):
-        m = re.match(r"(.+)-fft-(\d+)\.r(\d+)$", os.path.basename(fft_dir))
-        res, _, rep = m.groups()
-        mg_dir = fft_dir.replace("-fft-", "-mg-")
-        if not os.path.isdir(mg_dir):
-            continue
-        for f in sorted(glob.glob(os.path.join(fft_dir, "TIGRESS.acc*.athdf"))):
-            g = os.path.join(mg_dir, os.path.basename(f))
-            if not os.path.exists(g):
+    runs = {}
+    for d in glob.glob(os.path.join(args.runbase, f"*-{args.jobid}.r*")):
+        m = re.match(r"(.+)-(fft|mg|mgconv)-(\d+)\.r(\d+)$", os.path.basename(d))
+        if m:
+            runs[(m.group(1), m.group(2), int(m.group(4)))] = d
+    for (res, ref, rep), ref_dir in sorted(runs.items()):
+        for pref, ptest in PAIRS:
+            if ref != pref or (res, ptest, rep) not in runs:
                 continue
-            a, b = read_athdf(f), read_athdf(g)
-            r = compare(a, b)
-            r.update(res=res, rep=int(rep), file=os.path.basename(f),
-                     dx=a["dx"][0], ncells=int(a["phi"].size))
-            print(f"{res} r{rep} {r['file']} cycle {r['cycle']}: phi rms {r['phi_rms_err']:.2e} "
-                  f"max/range {r['phi_max_err_over_range']:.2e} offset/range "
-                  f"{r['phi_offset_over_range']:.2e} | g rms {r['g_rms_err']:.2e} mass-w "
-                  f"{r['g_massweighted_err']:.2e} max {r['g_max_err_over_max']:.2e} | "
-                  f"rho drift rms {r['rho_rms_rel_diff']:.2e}", flush=True)
-            results.append(r)
-            del a, b
+            test_dir = runs[(res, ptest, rep)]
+            only_ref = sorted(sink_ids(ref_dir) - sink_ids(test_dir))
+            only_test = sorted(sink_ids(test_dir) - sink_ids(ref_dir))
+            for f in sorted(glob.glob(os.path.join(ref_dir, "TIGRESS.acc*.athdf"))):
+                g = os.path.join(test_dir, os.path.basename(f))
+                if not os.path.exists(g):
+                    continue
+                a, b = read_athdf(f), read_athdf(g)
+                r = compare(a, b)
+                r.update(res=res, rep=rep, ref=pref, test=ptest, file=os.path.basename(f),
+                         dx=a["dx"][0], ncells=int(a["phi"].size),
+                         sinks_only_ref=only_ref, sinks_only_test=only_test)
+                print(f"{res} r{rep} {ptest} vs {pref} {r['file']} cycle {r['cycle']}: "
+                      f"phi rms {r['phi_rms_err']:.2e} "
+                      f"max/range {r['phi_max_err_over_range']:.2e} offset/range "
+                      f"{r['phi_offset_over_range']:.2e} | g rms {r['g_rms_err']:.2e} mass-w "
+                      f"{r['g_massweighted_err']:.2e} max {r['g_max_err_over_max']:.2e} | "
+                      f"rho cells >1e-3: {r['rho_ncells_diff_1e-3']} | sinks only in "
+                      f"{pref}: {only_ref}, only in {ptest}: {only_test}", flush=True)
+                results.append(r)
+                del a, b
     out = args.out or os.path.join(args.runbase, f"accuracy-{args.jobid}.json")
     with open(out, "w") as fh:
         json.dump(results, fh)
