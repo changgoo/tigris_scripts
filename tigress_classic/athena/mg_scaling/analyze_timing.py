@@ -25,6 +25,9 @@ from tigris_tools.timing_analysis import load_loop_time, load_task_time
 
 MG_LINE = re.compile(r"\[Multigrid\] ncycle=(\d+) V-cycles=(\d+) rms defect: "
                      r"(?:start=([-+.\deE]+) )?end=([-+.\deE]+)")
+# per-stage timers of the x3-face solve (root_fft_gravity.cpp, printed at exit):
+# "RootFFT_timer <stage> <mean ms> <max ms>" per solve, over ranks, first solve excluded
+FACE_LINE = re.compile(r"^RootFFT_timer (\w+) ([-+.\deE]+) ([-+.\deE]+)")
 
 
 def run_timing(rundir):
@@ -89,7 +92,13 @@ def run_timing(rundir):
     out = os.path.join(rundir, "out.txt")
     if os.path.exists(out):
         vc, dend, first = [], [], None
+        faces = {}
         for line in open(out, errors="replace"):
+            fm = FACE_LINE.match(line)
+            if fm:
+                faces[fm.group(1)] = {"mean_ms": float(fm.group(2)),
+                                      "max_ms": float(fm.group(3))}
+                continue
             mm = MG_LINE.search(line)
             if mm:
                 if first is None:
@@ -102,6 +111,8 @@ def run_timing(rundir):
                          "vcycles_mean": statistics.mean(vc), "vcycles_max": max(vc),
                          "defect_end_median": statistics.median(dend),
                          "defect_end_max": max(dend)}
+        if faces:
+            run["faces"] = faces
     return run
 
 
@@ -117,8 +128,9 @@ def main():
             r = run_timing(d)
             if r:
                 runs.append(r)
-    order = {"16pc": 0, "8pc": 1, "4pc": 2}
-    runs.sort(key=lambda r: (order.get(r["res"], 9), r["solver"], r["job"], r["rep"]))
+    order = {"16pc": 0, "8pc": 1, "4pc": 2, "2pc": 3}
+    runs.sort(key=lambda r: (r["res"].split("-", 1)[1:], order.get(r["res"].split("-")[0], 9),
+                             r["solver"], r["job"], r["rep"]))
     print(f"{'run':28s} {'ranks':>6s} {'win':>4s} {'All':>8s} {'Grav':>8s} {'Grav max':>8s} "
           f"{'TInt':>8s} {'OpSplit':>8s} {'MG Vcyc':>8s}")
     for r in runs:
@@ -131,6 +143,16 @@ def main():
               f"{g('SelfGravity'):8.4f} {g('SelfGravity', 'slowest'):8.4f} "
               f"{g('TimeIntegratorTaskList'):8.4f} {g('OpSplit'):8.4f} "
               f"{r.get('mg', {}).get('vcycles_mean', float('nan')):8.2f}")
+    fr = [r for r in runs if r.get("faces")]
+    if fr:
+        stages = list(fr[0]["faces"])
+        print("\nx3-face solve, ms per solve: mean over ranks / slowest rank")
+        print(f"{'run':28s} " + " ".join(f"{s:>13s}" for s in stages))
+        for r in fr:
+            f = r["faces"]
+            print(f"{r['name']:28s} " + " ".join(
+                f"{f[s]['mean_ms']:6.2f}/{f[s]['max_ms']:6.2f}" if s in f else f"{'':13s}"
+                for s in stages))
     out = args.out or os.path.join(args.runbase, f"timing-{'_'.join(args.jobids)}.json")
     with open(out, "w") as fh:
         json.dump(runs, fh)

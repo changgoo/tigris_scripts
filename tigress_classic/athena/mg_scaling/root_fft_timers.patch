@@ -1,0 +1,153 @@
+diff --git a/src/gravity/root_fft_gravity.cpp b/src/gravity/root_fft_gravity.cpp
+index 947504cce..75a8290b5 100644
+--- a/src/gravity/root_fft_gravity.cpp
++++ b/src/gravity/root_fft_gravity.cpp
+@@ -47,6 +47,31 @@
+ namespace FFTMPI_NS { class Remap3d; }
+ #endif
+ 
++// per-stage wall-clock timers of the x3-face solve (no barriers: a stage includes the
++// time a rank waits for its messages); the first solve (plans, warm-up) is not counted;
++// the destructor prints ms per solve, mean and max over ranks
++namespace rft_timer {
++enum Stage {kGather, kShear, kRemap0, kFftX, kRemap1, kFftY, kZsum, kCollect, kFaces,
++            kDistribute, kTotal, kN};
++const char *const kName[kN] = {"gather", "shear", "remap0", "fft_x", "remap1", "fft_y",
++                               "z_sum", "collect", "faces", "distribute", "total"};
++double acc[kN] = {0.0};
++int nsolve = 0;
++bool on = false;
++inline double Now() {
++#ifdef MPI_PARALLEL
++  return MPI_Wtime();
++#else
++  return 0.0;
++#endif
++}
++inline void Add(Stage s, double *t) {
++  const double t1 = Now();
++  if (on) acc[s] += t1 - *t;
++  *t = t1;
++}
++} // namespace rft_timer
++
+ //! \class RootBrickFFT
+ //! \brief brick -> x, y pencils (fftMPI Remap3d, uneven splits allowed), 1D FFTW along
+ //!        each, then the disk kernel's Green's function in z on the x3 boundary layers
+@@ -233,6 +258,29 @@ RootFFTGravityDriver::RootFFTGravityDriver(Mesh *pm, ParameterInput *pin,
+ }
+ 
+ RootFFTGravityDriver::~RootFFTGravityDriver() {
++#ifdef MPI_PARALLEL
++  {
++    int fin = 0;
++    MPI_Finalized(&fin);
++    const int n = rft_timer::nsolve - 1;
++    if (!fin && n > 0) {
++      double sum[rft_timer::kN], mx[rft_timer::kN];
++      MPI_Reduce(rft_timer::acc, sum, rft_timer::kN, MPI_DOUBLE, MPI_SUM, 0,
++                 MPI_COMM_WORLD);
++      MPI_Reduce(rft_timer::acc, mx, rft_timer::kN, MPI_DOUBLE, MPI_MAX, 0,
++                 MPI_COMM_WORLD);
++      if (Globals::my_rank == 0) {
++        std::cout << "RootFFT face timers: " << n << " solves, " << Globals::nranks
++                  << " ranks, ms per solve (mean max over ranks)" << std::endl;
++        for (int s = 0; s < rft_timer::kN; ++s)
++          std::cout << "RootFFT_timer " << rft_timer::kName[s] << " "
++                    << 1e3*sum[s]/Globals::nranks/n << " " << 1e3*mx[s]/n << std::endl;
++      }
++    }
++    for (double &a : rft_timer::acc) a = 0.0;
++    rft_timer::nsolve = 0;
++  }
++#endif
+   delete prremap_;
+   delete pbfft_;
+ #ifdef MPI_PARALLEL
+@@ -459,7 +507,11 @@ void RootFFTGravityDriver::GatherRootDensity(bool gas_only) {
+ 
+ void RootFFTGravityDriver::Solve(int stage, int mode, bool gas_only) {
+   Mesh *pm = pmy_mesh_;
++  rft_timer::on = (++rft_timer::nsolve > 1);
++  const double t_start = rft_timer::Now();
++  double t = t_start;
+   GatherRootDensity(gas_only);
++  rft_timer::Add(rft_timer::kGather, &t);
+ 
+   std::complex<Real> *dat = pbfft_->Data();
+   const int nx = bnx_[0], ny = bnx_[1];
+@@ -484,14 +536,17 @@ void RootFFTGravityDriver::Solve(int stage, int mode, bool gas_only) {
+       for (int j = js; j <= je; ++j)
+         for (int i = is; i <= ie; ++i)
+           dat[at(i - is, j - js, k - ks)] = {buf(k, i, j), 0.0};
++    rft_timer::Add(rft_timer::kShear, &t);
+     SlabFaces(qshear_*Omega_0_*dt, dt);
+   } else {
+     for (int k = ks; k <= ke; ++k)
+       for (int j = js; j <= je; ++j)
+         for (int i = is; i <= ie; ++i)
+           dat[at(i - is, j - js, k - ks)] = {rho_(k, j, i), 0.0};
++    rft_timer::Add(rft_timer::kShear, &t);
+     SlabFaces(0.0, 0.0);
+   }
++  if (rft_timer::on) rft_timer::acc[rft_timer::kTotal] += rft_timer::Now() - t_start;
+ }
+ 
+ //----------------------------------------------------------------------------------------
+@@ -561,7 +616,9 @@ void RootFFTGravityDriver::SlabFaces(Real qomt, Real dt) {
+   pbfft_->BoundaryLayers(qomt, lay, sp.data());
+   // the density on these layers (physical coordinates)
+   std::vector<Real> rl(6*plane, 0.0);
++  double t = rft_timer::Now();
+   CollectLayers(lay, &sp, &rl);
++  rft_timer::Add(rft_timer::kCollect, &t);
+   const int n2[2] = {nx, ny};
+   const Real norm = 1.0/static_cast<Real>(plane);
+   const Real cself = four_pi_G_*SQR(dx_[2])/8.0;
+@@ -598,7 +655,9 @@ void RootFFTGravityDriver::SlabFaces(Real qomt, Real dt) {
+                      + 3.0*lv[c2*plane + m])/8.0;
+       }
+   }
++  rft_timer::Add(rft_timer::kFaces, &t);
+   DistributeFaces();
++  rft_timer::Add(rft_timer::kDistribute, &t);
+ #endif
+ }
+ 
+@@ -1105,11 +1164,17 @@ void RootBrickFFT::BoundaryLayers(Real qomt, const int lay[6], std::complex<Real
+     FFT_SCALAR *p = reinterpret_cast<FFT_SCALAR*>(dat_);
+     pr->remap(p, p, nullptr, nullptr);
+   };
++  double tw = rft_timer::Now();
+   remap(fremap_[0]);
++  rft_timer::Add(rft_timer::kRemap0, &tw);
+   Execute(fwd_[0], dat_);
++  rft_timer::Add(rft_timer::kFftX, &tw);
+   remap(fremap_[1]);
++  rft_timer::Add(rft_timer::kRemap1, &tw);
+   Execute(fwd_[1], dat_);
++  rft_timer::Add(rft_timer::kFftY, &tw);
+ #else
++  double tw = rft_timer::Now();
+   const std::int64_t cnt = brick_.Count();
+   Execute(fwd_[0], dat_);
+   Rotate(dat_, tmp_, n_[0], n_[1], n_[2]);
+@@ -1123,7 +1188,10 @@ void RootBrickFFT::BoundaryLayers(Real qomt, const int lay[6], std::complex<Real
+   const std::int64_t plane = static_cast<std::int64_t>(n_[0])*ny;
+   for (int t = 0; t < 6; ++t)
+     for (std::int64_t m = 0; m < plane; ++m) out[t*plane + m] = 0.0;
+-  if (p.Count() == 0) return;
++  if (p.Count() == 0) {
++    rft_timer::Add(rft_timer::kZsum, &tw);
++    return;
++  }
+   const Real dz = dx_[2];
+   std::vector<std::complex<Real> > up(nzl), dn(nzl);
+   for (int ii = 0; ii < nxl; ++ii) {
+@@ -1164,5 +1232,6 @@ void RootBrickFFT::BoundaryLayers(Real qomt, const int lay[6], std::complex<Real
+       }
+     }
+   }
++  rft_timer::Add(rft_timer::kZsum, &tw);
+ #endif // FFT
+ }

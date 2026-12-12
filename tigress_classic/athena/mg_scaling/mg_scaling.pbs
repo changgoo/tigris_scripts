@@ -74,6 +74,7 @@
 #   qsub -l select=64:ncpus=256:mpiprocs=192:model=tur_ath \
 #        -v BOX=z1536,PPN=192,RES="8pc 4pc 2pc",ACCURACY=0 mg_scaling.pbs
 #   FI_CXI_RX_MATCH_MODE: libfabric CXI receive matching [hybrid]
+#   EXE_TAG   : executable suffix, tigris_crmhd-<grav>-gcc-<EXE_TAG>.exe [mgscale]
 
 RES=${RES:-16pc 8pc 4pc}
 SOLVERS=${SOLVERS:-fft mg mgconv}
@@ -86,6 +87,7 @@ BOX=${BOX:-}
 PPN=${PPN:-256}
 ACCURACY=${ACCURACY:-1}
 CC=gcc
+EXE_TAG=${EXE_TAG:-mgscale}
 PID=TIGRESS
 
 HERE=$HOME/tigris_scripts/tigress_classic/athena/mg_scaling
@@ -130,7 +132,7 @@ run_one() {
     local res=$1 solver=$2 rep=$3 n0=$4 nn=$5
     local rst=$(rst_of "$res")
     local grav=$([ "$solver" == fft ] && echo blockfft || echo mg)
-    local exe=tigris_crmhd-$grav-$CC-mgscale.exe
+    local exe=tigris_crmhd-$grav-$CC-$EXE_TAG.exe
     local name=$res${BOX:+-$BOX}-$solver-$JOBID.r$rep
     local rundir=$RUNBASE/$name
     [ -f "$rst" ] || { echo "$name: missing $rst"; return; }
