@@ -49,7 +49,8 @@
 #   start-up test, 16 pc only (1 node): qsub -l select=1:ncpus=256:mpiprocs=256:model=tur_ath \
 #       -l walltime=00:30:00 -v RES=16pc,NCYC=60 mg_scaling.pbs
 #   RES       : resolutions to run [16pc 8pc 4pc]
-#   SOLVERS   : any of fft mg mgconv [fft mg mgconv]
+#   SOLVERS   : any of fft mg mgconv, and the timing-only ablations mgnoex mgdir mgper
+#               mgplain (see run_one) [fft mg mgconv]
 #   NCYC      : cycles per run [100]
 #   REPEATS   : runs per (resolution, solver) [1]
 #   MG_ITER   : "niteration=<n>" or "threshold=<eps>" (0: converge to stall) [niteration=2]
@@ -149,22 +150,33 @@ dt        = 1e10
 EOF
     local inputs="-i athinput.add"   # athena reads one -i file: the MG block is appended
     local iter=$([ "$solver" == mgconv ] && echo threshold=0 || echo "$MG_ITER")
+    # timing-only ablations of mg (wrong boundaries for this problem; not for accuracy):
+    #   mgnoex  mg_exact_coarsest=false
+    #   mgdir   x3 faces phi = 0 (zerofixed) instead of the root-grid FFT faces
+    #   mgper   x1 periodic instead of the native shear-periodic seam
+    #   mgplain both mgdir and mgper: the stock periodic/Dirichlet multigrid
+    local exact=$MG_EXACT x1bc=shear_periodic x3bc=user faces=true
+    case $solver in
+        mgnoex) exact=false ;;
+        mgdir) x3bc=zerofixed; faces=false ;;
+        mgper) x1bc=periodic ;;
+        mgplain) x1bc=periodic; x3bc=zerofixed; faces=false ;;
+    esac
     if [ "$solver" != fft ]; then
         cat >> athinput.add <<EOF
 <gravity>
 mgmode            = MGI
 ${iter%%=*} = ${iter#*=}
-mg_exact_coarsest = $MG_EXACT
+mg_exact_coarsest = $exact
 show_defect       = $SHOW_DEFECT
-ix1_bc            = shear_periodic
-ox1_bc            = shear_periodic
+ix1_bc            = $x1bc
+ox1_bc            = $x1bc
 ix2_bc            = periodic
 ox2_bc            = periodic
-ix3_bc            = user
-ox3_bc            = user
-mg_fft_faces      = true
+ix3_bc            = $x3bc
+ox3_bc            = $x3bc
+mg_fft_faces      = $faces
 EOF
-
     fi
     local launch="$MPI_LAUNCH --hosts $hosts -n $nb --ppn $ppn --cpu-bind $(cpu_bind "$ppn")"
     {
@@ -179,7 +191,7 @@ EOF
     $PY "$BENCHDIR/parse_loop_time.py" $PID.loop_time.txt \
         machine=athena res=$res solver=$solver nranks=$nb nodes=$nn job=$JOBID.r$rep rc=$rc \
         job_wall=$((T1 - T0)) \
-        opts="rx=$FI_CXI_RX_MATCH_MODE$([ "$solver" != fft ] && echo " $iter exact=$MG_EXACT")" > summary.txt
+        opts="rx=$FI_CXI_RX_MATCH_MODE$([ "$solver" != fft ] && echo " $iter exact=$exact x1=$x1bc x3=$x3bc")" > summary.txt
     cat summary.txt >> "$RESULTS"
     # athena can stop on a fatal error with exit code 0: no timing file means it failed
     local status=ok

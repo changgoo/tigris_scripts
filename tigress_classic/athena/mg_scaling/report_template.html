@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MG vs FFT self-gravity weak scaling</title>
+<meta name="claude:search" content="A benchmark report that compares two self-gravity solvers, an FFT solver and a native multigrid solver, in a galactic-disk simulation at three resolutions on a supercomputer. Readers scan headline figures, a weak-scaling line chart, stacked step-time bars, a cost breakdown, accuracy tables, error profiles and midplane error maps. Styled like a transit-authority performance report with a deep green header.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0f1513);--ink:light-dark(#14201d,#e9efec);--ink2:light-dark(#5b6763,#9fb0aa);
+--surf:light-dark(#ffffff,#191919);--grid:light-dark(#e7e7e7,#303030);--axis:light-dark(#c2c2c2,#474747);
+--rule:light-dark(#d9e2de,#2a3531);--soft:light-dark(#f3f7f5,#151d1a);
+--hero:#00463c;--lime:#e6f5c8;--coral:#ff6f59;
+--fft:light-dark(#257de0,#338ced);--mg:light-dark(#f47230,#e76624);--mgconv:light-dark(#00b894,#00a888);
+--ti:light-dark(#8a9692,#5f6b67);--op:light-dark(#b5bfbb,#46504c);--ot:light-dark(#d5dcd9,#343c39);
+--r16:light-dark(#aab5b1,#5f6b67);--r8:light-dark(#6c7874,#98a5a0);--r4:light-dark(#14201d,#e9efec);--vc:color-mix(in srgb,var(--mg) 45%,var(--surf));
+--neg:light-dark(#257de0,#338ced);--pos:light-dark(#ec4647,#eb6263);--mid:light-dark(#efefef,#383838)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font-size:14px}html{scroll-padding-top:72px}
+h1,h2{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,4.6vw,50px);max-width:20ch}
+h2{font-size:clamp(24px,3vw,34px);margin-bottom:12px;max-width:28ch}
+h3{font-size:17px;margin:24px 0 8px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 clamp(16px,3vw,32px)}
+header{background:var(--hero);color:#fff;padding:40px 0 36px}
+header p.lede{color:var(--lime);max-width:70ch;font-size:17px;margin:14px 0 22px}
+.hgrid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px;align-items:start}
+@media(max-width:900px){.hgrid{grid-template-columns:minmax(0,1fr)}}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;border-top:1px solid rgba(255,255,255,.25)}
+.figs div{padding:14px 12px 14px 0;border-bottom:1px solid rgba(255,255,255,.25)}
+.figs b{display:block;font:700 clamp(28px,3.4vw,40px)/1.05 "Inter Tight",Inter,sans-serif}
+.figs span{color:var(--lime);font-size:14px}
+.figs b.bad{color:var(--coral)}
+.panel{background:var(--surf);color:var(--ink);border-radius:10px;padding:16px 16px 10px}
+.panel h3{margin:0 0 2px;font-size:16px}.panel p{margin:0 0 6px;color:var(--ink2);font-size:14px}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule)}
+nav .scroll{display:flex;gap:22px;padding:12px 0;white-space:nowrap}
+nav a{color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}
+nav a:hover,nav a:focus-visible{color:var(--fft)}
+@media(max-width:900px){nav{position:static}}
+section{padding:44px 0 8px;border-bottom:1px solid var(--rule)}
+section>.wrap>p,.txt{max-width:72ch}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+@media(max-width:900px){.two,.three{grid-template-columns:minmax(0,1fr)}}
+svg{display:block;width:100%;overflow:visible}
+svg text{font:12px Inter,system-ui,sans-serif;fill:var(--ink2)}
+svg text.lab{fill:var(--ink);font-weight:600}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--ink2);margin:6px 0 10px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.legend i.ln{height:3px;border-radius:2px;vertical-align:3px;width:16px}
+.bars{display:grid;gap:8px;margin:6px 0 4px}
+.brow{display:grid;grid-template-columns:8.5em minmax(0,1fr) 4.2em;gap:10px;align-items:center;font-size:14px}
+.brow .nm{color:var(--ink2)}.brow .v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.track{display:flex;gap:2px;height:22px}
+.track span{height:100%;border-radius:0}
+.track span:first-child{border-radius:4px 0 0 4px}.track span:last-child{border-radius:0 4px 4px 0}
+.track span:only-child{border-radius:4px}
+.grp{font-weight:600;font-size:14px;margin:14px 0 2px}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 10px;border-bottom:1px solid var(--rule);text-align:right}
+th{color:var(--ink2);font-weight:600;font-size:13px}
+th:first-child,td:first-child{text-align:left}
+tr.hl td{font-weight:600}
+.note{font-size:14px;color:var(--ink2);max-width:72ch}
+.callout{border-left:3px solid var(--coral);padding:4px 0 4px 14px;margin:18px 0;max-width:72ch}
+.hm{width:100%;aspect-ratio:1;image-rendering:pixelated;border-radius:4px;display:block}
+.cbar{height:10px;border-radius:3px;background:linear-gradient(90deg,var(--neg),var(--mid),var(--pos));margin:8px 0 2px}
+.cbl{display:flex;justify-content:space-between;font-size:13px;color:var(--ink2)}
+dl{display:grid;grid-template-columns:12em minmax(0,1fr);gap:6px 18px;font-size:15px;max-width:980px}
+dt{color:var(--ink2)}dd{margin:0}
+@media(max-width:600px){dl{grid-template-columns:minmax(0,1fr)}dd{margin-bottom:8px}}
+#tip{position:fixed;pointer-events:none;z-index:9;background:var(--surf);color:var(--ink);border:1px solid var(--rule);
+border-radius:6px;padding:6px 9px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.18);display:none;max-width:280px}
+#tip b{font-size:14px}
+.tk{display:inline-block;width:12px;height:3px;border-radius:2px;margin-right:6px;vertical-align:3px}
+footer{padding:28px 0 48px;color:var(--ink2);font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+<header><div class="wrap hgrid">
+<div>
+<h1>Native multigrid gravity costs 3.8× the FFT solve at 6144 ranks</h1>
+<p class="lede">TIGRESS LGR4 CRMHD restart at t = 565, weak-scaled from 96 to 6144 ranks (32³ cells per rank) on NASA Athena. MG agrees with BlockFFT to a few percent in the mass-weighted gravitational acceleration, but each MG solve carries a fixed overhead that grows with the rank count, to 0.2 s per solve at 6144 ranks, so at 4 pc the full step takes twice as long.</p>
+<div class="figs">
+<div><b>0.110 s</b><span>FFT gravity per cycle, 4 pc</span></div>
+<div><b class="bad">0.417 s</b><span>MG gravity per cycle, 4 pc</span></div>
+<div><b>1.95×</b><span>MG / FFT full step at 6144 ranks (1.01× at 96)</span></div>
+<div><b>2.3%</b><span>mass-weighted |Δg| / |g|, MG vs FFT, 4 pc</span></div>
+</div>
+</div>
+<div class="panel">
+<h3>Self-gravity time per cycle</h3>
+<p>Mean over ranks, s per cycle, 2 solves per cycle; 32³ cells per rank</p>
+<svg id="cWeak" height="330" role="img" aria-label="Self-gravity seconds per cycle against MPI ranks for FFT, MG and converged MG"></svg>
+</div>
+</div></header>
+
+<nav><div class="wrap scroll">
+<a href="#step">Step time</a><a href="#cost">MG cost model</a><a href="#ablate">Ablations</a><a href="#accuracy">Accuracy</a><a href="#drift">Divergence</a><a href="#setup">Setup</a>
+</div></nav>
+
+<section id="step"><div class="wrap">
+<h2>Hydro and CR work is identical; gravity alone decides the step</h2>
+<p>Each bar is the per-rank mean time per cycle, split into the loop phases Athena++ times. The time-integrator task list (hydro, CR and scalar fluxes) and the operator-split list (cooling) differ by about 1% or less between solvers at every resolution, so the whole difference is the gravity solve. At 16 pc the job uses 96 of a node's 256 cores, so its per-rank times are flattered by the idle memory bandwidth; 8 and 4 pc fill their nodes.</p>
+<div class="legend" id="lgStep"></div>
+<div id="cStep"></div>
+<p class="note">Two repeats per configuration (job 285694); the repeats differ by at most 0.009 s per cycle. Windows of 10 cycles, excluding the first and those with HDF5 output.</p>
+</div></section>
+
+<section id="cost"><div class="wrap">
+<h2>MG time is a fixed per-solve overhead, not V-cycles</h2>
+<div class="two">
+<div class="txt">
+<p>The production setting (<code>niteration=2</code>) does exactly 2 V-cycles per solve after the first. The converged run (<code>threshold=0</code>) does 9.5 to 10.2 on average. Their difference gives the cost of one V-cycle, and the rest of the MG solve is fixed: it does not depend on how many V-cycles run.</p>
+<p>A V-cycle costs 1.2, 2.3 and 3.1 ms at 96, 768 and 6144 ranks, which is a reasonable weak scaling for a multigrid hierarchy. The fixed part grows from 4.5 ms to 19.5 ms to 202 ms. From 768 to 6144 ranks it rises 10×, faster than the 8× rank count, and at 4 pc it alone is 3.7× the whole FFT solve.</p>
+<p>Turning on convergence therefore costs little (11% more gravity time at 4 pc) and changes the answer by 10⁻⁵ of g (see Accuracy). The thing to fix is the fixed part.</p>
+</div>
+<div>
+<div class="legend" id="lgCost"></div>
+<div id="cCost"></div>
+<p class="note">Per solve. MG split = fixed + 2 × (one V-cycle), with one V-cycle = (t<sub>mgconv</sub> − t<sub>mg</sub>) / (2 × (N̄<sub>conv</sub> − 2)) per solve.</p>
+</div>
+</div>
+</div></section>
+
+<section id="ablate"><div class="wrap">
+<h2 id="abH">Which part of the MG setup carries the overhead</h2>
+<div id="abText" class="txt"><p>Ablation job pending.</p></div>
+<div class="legend" id="lgAb"></div>
+<div id="cAb"></div>
+<div class="scroll"><table id="tAb"></table></div>
+</div></section>
+
+<section id="accuracy"><div class="wrap">
+<h2>MG matches FFT to 2–5% in g; the gap is the operator, not convergence</h2>
+<p>Comparison after the first cycle from the same restart, when the two runs still have the same density field (relative density rms difference ≤ 5×10⁻⁹ at 16 and 8 pc; at 4 pc 54 of 2×10⁸ cells already differ by more than 1%). The potential is shifted to zero mean before comparing; g = −∇φ is differenced from the single-precision HDF5 output. MG with 2 V-cycles and converged MG give the same g to about 10⁻⁵, so the difference from FFT is the discretisation: BlockFFT solves the 7-point Laplacian in shearing coordinates with the disk vertical boundary, while MG uses the Cartesian stencil, a shear-periodic seam and root-FFT x3 faces.</p>
+<div class="scroll"><table id="tAcc" class="stack"></table></div>
+<div class="two" style="margin-top:22px">
+<div>
+<h3>The error sits in the densest gas</h3>
+<p class="note">Share of the mass-weighted g error (Σρ|Δg|) and of the mass, by density quantile. Choose a resolution:</p>
+<div class="legend" id="resBtns"></div>
+<div class="legend" id="lgBins"></div>
+<div id="cBins"></div>
+</div>
+<div>
+<h3>Error is largest at the midplane</h3>
+<p class="note">rms |Δg| / rms |g| in each z plane (MG vs FFT); max over groups of planes for display.</p>
+<div class="legend" id="lgProf"></div>
+<svg id="cProf" height="300" role="img" aria-label="Relative g error against height for 16, 8 and 4 pc"></svg>
+</div>
+</div>
+<h3>Midplane Δφ, MG − FFT</h3>
+<p class="note">z = 0 slice of the x–y plane (1024 pc square), in units of the rms of φ over the box; each map has its own symmetric colour limit, given under it. Shear-periodic seam at the left and right edges.</p>
+<div class="three" id="maps"></div>
+</div></section>
+
+<section id="drift"><div class="wrap">
+<h2>Over 92 cycles the runs drift only where sinks form</h2>
+<div class="txt" id="driftText"></div>
+<div class="scroll"><table id="tDrift" class="stack"></table></div>
+</div></section>
+
+<section id="setup"><div class="wrap">
+<h2>Setup</h2>
+<dl>
+<dt>Code</dt><dd>tigris branch <code>cr_prod-native-mg</code> at e74239947: <code>tigress_cr_prod</code> merged with <code>tigris_native_mg_master</code> (5da21d61a), plus the four commits of <code>mg_coarsest_exact</code> cherry-picked. GCC 14 + Cray MPICH 8.1 build, <code>--physics=crmhd --flux=hll</code>, <code>--grav=blockfft</code> or <code>--grav=mg</code>.</dd>
+<dt>Initial condition</dt><dd>Production LGR4 CRMHD 4 pc checkpoint at t = 565 (cycle 5047658). The 8 and 16 pc checkpoints are coarsened from it with <code>tigris_tools refine-restart --coarsen</code> (branch <code>coarsen-restart</code>): conserved integrals match to 3×10⁻¹⁵, all 4448 particles kept, |∇·B| dx / |B| ≤ 10⁻¹².</dd>
+<dt>Meshes</dt><dd>16 pc: 64×64×768, 96 ranks on 1 node. 8 pc: 128×128×1536, 768 ranks on 3 nodes. 4 pc: 256×256×3072, 6144 ranks on 24 nodes. 32³ cells per meshblock, one meshblock per rank, Turin nodes, <code>place=scatter:excl:group=cabinet</code>.</dd>
+<dt>Both solvers</dt><dd><code>gravity/output_gasonly_potential=false</code>, <code>gravity/solve_grav_hyperbolic_dt=false</code>, 100 cycles from the restart, <code>FI_CXI_RX_MATCH_MODE=hybrid</code> (needed by MG at 6144 ranks; FFT timings unchanged by it).</dd>
+<dt>MG input</dt><dd><code>mgmode=MGI</code>, <code>ix1_bc=ox1_bc=shear_periodic</code>, <code>ix2_bc=ox2_bc=periodic</code>, <code>ix3_bc=ox3_bc=user</code>, <code>mg_fft_faces=true</code>, <code>niteration=2</code>, <code>mg_exact_coarsest=true</code>. Converged runs (mgconv) replace <code>niteration</code> with <code>threshold=0</code>. First solve after the restart: 12 V-cycles.</dd>
+<dt>Timing</dt><dd><code>job/output_timing</code> every 10 cycles; per-rank mean and slowest rank of each loop phase, excluding the first window and windows that write HDF5.</dd>
+<dt>Scripts</dt><dd><code>tigress_classic/athena/mg_scaling/</code> in tigris_scripts: <code>build.sh</code>, <code>coarsen_LGR4_crmhd.pbs</code>, <code>mg_scaling.pbs</code>, <code>analyze_timing.py</code>, <code>analyze_accuracy.py</code>, <code>report_data.py</code>. Runs in <code>/nobackup/ckim14/mg_scaling/runs</code>.</dd>
+<dt>Cost</dt><dd id="spend"></dd>
+</dl>
+</div></section>
+<footer><div class="wrap">Generated 2026-12-11 from jobs listed above.</div></footer>
+<div id="tip" role="tooltip"></div>
+
+<script id="data" type="application/json">__DATA__</script>
+<script>
+{
+const D=JSON.parse(document.getElementById('data').textContent);
+const RES=['16pc','8pc','4pc'],RL={'16pc':'16 pc','8pc':'8 pc','4pc':'4 pc'};
+const SV={fft:'BlockFFT',mg:'MG, 2 V-cycles',mgconv:'MG converged',mgnoex:'MG, no exact coarsest',mgdir:'MG, zero x3 BC, no FFT faces',mgper:'MG, periodic x1',mgplain:'MG, periodic x1, zero x3'};
+const T=(r,s)=>D.timing.find(e=>e.res===r&&e.solver===s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const f=(x,d=3)=>Number(x).toFixed(d), ms=x=>(1000*x).toFixed(1);
+const sci=x=>{if(x===0)return '0';const e=Math.floor(Math.log10(Math.abs(x)));const m=x/10**e;return (Math.abs(e)<=2)?String(Number(x.toPrecision(2))):`${m.toFixed(1)}×10<sup>${e}</sup>`};
+const tip=document.getElementById('tip');
+const showTip=(ev,html)=>{tip.innerHTML=html;tip.style.display='block';const w=tip.offsetWidth,h=tip.offsetHeight;let x=ev.clientX+14,y=ev.clientY+14;if(x+w>innerWidth-8)x=ev.clientX-w-14;if(y+h>innerHeight-8)y=ev.clientY-h-14;tip.style.left=x+'px';tip.style.top=y+'px'};
+const hideTip=()=>{tip.style.display='none'};
+document.addEventListener('pointermove',ev=>{const t=ev.target.closest('[data-tip]');t?showTip(ev,t.dataset.tip):hideTip()});
+document.addEventListener('focusin',ev=>{const t=ev.target.closest('[data-tip]');if(t){const r=t.getBoundingClientRect();showTip({clientX:r.left,clientY:r.bottom},t.dataset.tip)}});
+document.addEventListener('focusout',hideTip);
+const col=s=>`var(--${s})`;
+const leg=(id,items,ln)=>{document.getElementById(id).innerHTML=items.map(([c,t])=>`<span><i class="${ln?'ln':''}" style="background:${c}"></i>${esc(t)}</span>`).join('')};
+const NS='http://www.w3.org/2000/svg';
+const el=(tag,a,txt)=>{const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);if(txt!=null)e.textContent=txt;return e};
+
+/* weak-scaling line chart */
+const weak=()=>{
+ const svg=document.getElementById('cWeak');svg.innerHTML='';
+ const W=svg.getBoundingClientRect().width,H=330,m={l:48,r:118,t:12,b:40};
+ const xs=[96,768,6144],lx=x=>m.l+(Math.log(x)-Math.log(96))/(Math.log(6144)-Math.log(96))*(W-m.l-m.r);
+ const ymax=0.5,ly=y=>H-m.b-y/ymax*(H-m.t-m.b);
+ for(let y=0;y<=ymax+1e-9;y+=0.1){svg.append(el('line',{x1:m.l,x2:W-m.r,y1:ly(y),y2:ly(y),stroke:'var(--grid)'}));svg.append(el('text',{x:m.l-8,y:ly(y)+4,'text-anchor':'end'},y.toFixed(1)))}
+ svg.append(el('line',{x1:m.l,x2:W-m.r,y1:ly(0),y2:ly(0),stroke:'var(--axis)'}));
+ RES.forEach((r,i)=>{svg.append(el('text',{x:lx(xs[i]),y:H-m.b+18,'text-anchor':'middle'},`${xs[i]} ranks`));svg.append(el('text',{x:lx(xs[i]),y:H-m.b+33,'text-anchor':'middle'},RL[r]))});
+ const labs=[];
+ for(const s of ['fft','mg','mgconv']){
+  const pts=RES.map((r,i)=>[lx(xs[i]),ly(T(r,s).SelfGravity)]);
+  svg.append(el('polyline',{points:pts.map(p=>p.join(',')).join(' '),fill:'none',stroke:col(s),'stroke-width':2.5,'stroke-linejoin':'round'}));
+  pts.forEach((p,i)=>{const e=T(RES[i],s);const c=el('circle',{cx:p[0],cy:p[1],r:5,fill:col(s),stroke:'var(--surf)','stroke-width':2,tabindex:0});
+   c.dataset.tip=`<b>${f(e.SelfGravity)} s</b> per cycle<br><span class="tk" style="background:${col(s)}"></span>${esc(SV[s])}, ${RL[RES[i]]}, ${e.nranks} ranks<br>slowest rank ${f(e.SelfGravity_slow)} s`;svg.append(c);
+   const hit=el('circle',{cx:p[0],cy:p[1],r:14,fill:'transparent'});hit.dataset.tip=c.dataset.tip;svg.append(hit)});
+  labs.push([s,pts[2][1]]);
+ }
+ labs.sort((a,b)=>a[1]-b[1]);for(let i=1;i<labs.length;i++)if(labs[i][1]-labs[i-1][1]<16)labs[i][1]=labs[i-1][1]+16;
+ for(const [s,y] of labs)svg.append(el('text',{x:W-m.r+10,y:y+4,class:'lab'},{fft:'BlockFFT',mg:'MG',mgconv:'MG converged'}[s]));
+};
+
+/* stacked step bars */
+const step=()=>{
+ const P=[['TimeIntegratorTaskList','Time integrator','var(--ti)'],['OpSplit','Operator split','var(--op)'],['Other','Other','var(--ot)']];
+ leg('lgStep',[['var(--fft)','Gravity, BlockFFT'],['var(--mg)','Gravity, MG'],['var(--mgconv)','Gravity, MG converged'],...P.map(p=>[p[2],p[1]])]);
+ const mx=Math.max(...D.timing.filter(e=>['fft','mg','mgconv'].includes(e.solver)).map(e=>e.All));
+ let h='';
+ for(const r of RES){const e0=T(r,'fft');h+=`<div class="grp">${RL[r]}, ${e0.nranks} ranks</div><div class="bars">`;
+  for(const s of ['fft','mg','mgconv']){const e=T(r,s);
+   const segs=[['SelfGravity','Gravity',col(s)],...P];
+   h+=`<div class="brow"><span class="nm">${esc(SV[s])}</span><div class="track" style="width:${(e.All/mx*100).toFixed(2)}%">${segs.map(([k,n,c])=>`<span tabindex="0" style="flex:${Math.max(e[k],0)} 1 0;background:${c}" data-tip="<b>${f(e[k],4)} s</b> per cycle<br>${esc(n)}, ${esc(SV[s])}, ${RL[r]}"></span>`).join('')}</div><span class="v">${f(e.All)} s</span></div>`}
+  h+='</div>'}
+ document.getElementById('cStep').innerHTML=h;
+};
+
+/* cost model */
+const cost=()=>{
+ leg('lgCost',[['var(--fft)','BlockFFT solve'],['var(--mg)','MG fixed part'],['var(--vc)','MG, 2 V-cycles']]);
+ const rows=RES.map(r=>{const a=T(r,'fft'),b=T(r,'mg'),c=T(r,'mgconv');const vc=(c.SelfGravity-b.SelfGravity)/(2*(c.vcycles-2));return {r,n:a.nranks,fft:a.SelfGravity/2,fix:b.SelfGravity/2-2*vc,vc}});
+ const mx=Math.max(...rows.map(o=>o.fix+2*o.vc));
+ let h='';
+ for(const o of rows){h+=`<div class="grp">${RL[o.r]}, ${o.n} ranks</div><div class="bars">`;
+  h+=`<div class="brow"><span class="nm">BlockFFT</span><div class="track" style="width:${(o.fft/mx*100).toFixed(2)}%"><span tabindex="0" style="flex:1;background:var(--fft)" data-tip="<b>${ms(o.fft)} ms</b> per solve<br>BlockFFT, ${RL[o.r]}"></span></div><span class="v">${ms(o.fft)}</span></div>`;
+  h+=`<div class="brow"><span class="nm">MG</span><div class="track" style="width:${((o.fix+2*o.vc)/mx*100).toFixed(2)}%"><span tabindex="0" style="flex:${o.fix} 1 0;background:var(--mg)" data-tip="<b>${ms(o.fix)} ms</b> per solve<br>MG fixed part, ${RL[o.r]}"></span><span tabindex="0" style="flex:${2*o.vc} 1 0;background:var(--vc)" data-tip="<b>${ms(2*o.vc)} ms</b> per solve<br>2 V-cycles at ${ms(o.vc)} ms each, ${RL[o.r]}"></span></div><span class="v">${ms(o.fix+2*o.vc)}</span></div></div>`}
+ h+='<p class="note" style="margin-top:6px">Values in ms per solve.</p>';
+ document.getElementById('cCost').innerHTML=h;
+};
+
+/* ablations */
+const ablate=()=>{
+ const AB=['mgnoex','mgdir','mgper','mgplain'].filter(s=>RES.some(r=>T(r,s)));
+ if(!AB.length)return;
+ const ss=['fft','mg',...AB];
+ const th=`<tr><th>Configuration</th>${RES.map(r=>`<th>${RL[r]}</th>`).join('')}<th>4 pc vs MG</th></tr>`;
+ const tb=ss.map(s=>`<tr class="${s==='mg'?'hl':''}"><td>${esc(SV[s])}</td>${RES.map(r=>{const e=T(r,s);return `<td>${e?ms(e.SelfGravity/2):'–'}</td>`}).join('')}<td>${T('4pc',s)?(T('4pc',s).SelfGravity/T('4pc','mg').SelfGravity).toFixed(2)+'×':'–'}</td></tr>`).join('');
+ document.getElementById('tAb').innerHTML=`<thead>${th}</thead><tbody>${tb}</tbody>`;
+ const mx=Math.max(...ss.map(s=>T('4pc',s)?.SelfGravity||0))/2;
+ let h='<div class="grp">4 pc, 6144 ranks: gravity per solve</div><div class="bars">';
+ for(const s of ss){const e=T('4pc',s);if(!e)continue;const c=s==='fft'?'var(--fft)':s==='mg'?'var(--mg)':'var(--ti)';
+  h+=`<div class="brow"><span class="nm">${esc(SV[s])}</span><div class="track" style="width:${(e.SelfGravity/2/mx*100).toFixed(2)}%"><span tabindex="0" style="flex:1;background:${c}" data-tip="<b>${ms(e.SelfGravity/2)} ms</b> per solve<br>${esc(SV[s])}, 4 pc"></span></div><span class="v">${ms(e.SelfGravity/2)}</span></div>`}
+ document.getElementById('cAb').innerHTML=h+'</div><p class="note">ms per solve (half the per-cycle gravity time). Table: all resolutions.</p>';
+};
+
+/* accuracy table */
+const A=(r,ref,test,dump='first')=>D.accuracy.find(e=>e.res===r&&e.ref===ref&&e.test===test&&e.dump===dump);
+const pct=x=>(100*x).toFixed(1)+'%';
+const acc=()=>{
+ const rows=[['φ rms difference / rms φ',e=>sci(e.phi_rms_err)],['g rms difference / rms g',e=>sci(e.g_rms_err)],['mass-weighted |Δg| / |g|',e=>pct(e.g_massweighted_err)],['99th pct. pointwise |Δg|/|g|',e=>pct(e.g_p99_pointwise_rel)],['max |Δg| / max |g|',e=>pct(e.g_max_err_over_max)],['g rms, |z| < 300 pc',e=>sci(e.g_rms_err_mid)],['g rms, 300 – 3000 pc',e=>sci(e.g_rms_err_disk)],['g rms, |z| > 3000 pc',e=>sci(e.g_rms_err_halo)]];
+ const cols=[];for(const r of RES)cols.push([r,'fft','mg',`MG vs FFT, ${RL[r]}`]);for(const r of RES)cols.push([r,'mgconv','mg',`MG vs converged, ${RL[r]}`]);
+ const th=`<tr><th>Metric</th>${cols.map(c=>`<th>${c[3]}</th>`).join('')}</tr>`;
+ const tb=rows.map(([n,fn])=>`<tr><td>${n}</td>${cols.map(c=>`<td>${fn(A(c[0],c[1],c[2]))}</td>`).join('')}</tr>`).join('');
+ document.getElementById('tAcc').innerHTML=`<thead>${th}</thead><tbody>${tb}</tbody>`;
+};
+
+/* density bins */
+let binRes='16pc';
+const bins=()=>{
+ document.getElementById('resBtns').innerHTML=RES.map(r=>`<button type="button" data-r="${r}" aria-pressed="${r===binRes}" style="font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--rule);cursor:pointer;background:${r===binRes?'var(--ink)':'var(--bg)'};color:${r===binRes?'var(--bg)':'var(--ink)'}">${RL[r]}</button>`).join('');
+ leg('lgBins',[['var(--mg)','Share of Σρ|Δg|'],['var(--op)','Share of mass']]);
+ const e=A(binRes,'fft','mg');
+ const lab=q=>q[1]===1?`top ${+(100*(1-q[0])).toPrecision(2)}%`:q[0]===0?`lowest ${100*q[1]}%`:`${+(100*q[0]).toPrecision(4)}–${+(100*q[1]).toPrecision(4)}%`;
+ let h='<div class="bars">';
+ for(const b of e.bins){const t=`<br>ρ ${sci(b.rho[0])} – ${sci(b.rho[1])} cm⁻³, ${b.n.toLocaleString()} cells<br>median pointwise |Δg|/|g| ${pct(b.median_rel)}`;
+  h+=`<div class="brow"><span class="nm">${lab(b.q)}</span><div><div class="track" style="height:12px;width:${(b.share_err*100).toFixed(2)}%"><span tabindex="0" style="flex:1;background:var(--mg)" data-tip="<b>${pct(b.share_err)}</b> of Σρ|Δg|${t}"></span></div><div class="track" style="height:12px;margin-top:2px;width:${(b.share_mass*100).toFixed(2)}%"><span tabindex="0" style="flex:1;background:var(--op)" data-tip="<b>${pct(b.share_mass)}</b> of the mass${t}"></span></div></div><span class="v">${pct(b.share_err)}</span></div>`}
+ document.getElementById('cBins').innerHTML=h+'</div><p class="note">Rows are density quantiles of cells; the value is the share of the mass-weighted error.</p>';
+ document.querySelectorAll('#resBtns button').forEach(b=>b.addEventListener('click',()=>{binRes=b.dataset.r;bins()}));
+};
+
+/* z profiles */
+const RC={'16pc':'var(--r16)','8pc':'var(--r8)','4pc':'var(--r4)'};
+const prof=()=>{
+ const svg=document.getElementById('cProf');svg.innerHTML='';
+ const W=svg.getBoundingClientRect().width,H=300,m={l:52,r:12,t:10,b:36};
+ const zmax=6144,lx=z=>m.l+(z+zmax)/(2*zmax)*(W-m.l-m.r);
+ const y0=-7,y1=0,ly=v=>H-m.b-(Math.log10(Math.max(v,1e-7))-y0)/(y1-y0)*(H-m.t-m.b);
+ for(let k=y0;k<=y1;k++){svg.append(el('line',{x1:m.l,x2:W-m.r,y1:ly(10**k),y2:ly(10**k),stroke:'var(--grid)'}));svg.append(el('text',{x:m.l-8,y:ly(10**k)+4,'text-anchor':'end'},`1e${k}`))}
+ for(const z of [-6000,-3000,0,3000,6000])svg.append(el('text',{x:lx(z),y:H-m.b+18,'text-anchor':'middle'},z));
+ svg.append(el('text',{x:(m.l+W-m.r)/2,y:H-4,'text-anchor':'middle'},'z (pc)'));
+ for(const r of RES){const e=A(r,'fft','mg');
+  svg.append(el('polyline',{points:e.z.map((z,i)=>`${lx(z).toFixed(1)},${ly(e.prof_g_rms_err[i]).toFixed(1)}`).join(' '),fill:'none',stroke:RC[r],'stroke-width':2,'stroke-linejoin':'round'}));
+  }
+ const hit=el('rect',{x:m.l,y:m.t,width:W-m.l-m.r,height:H-m.t-m.b,fill:'transparent'});svg.append(hit);
+ const cross=el('line',{y1:m.t,y2:H-m.b,stroke:'var(--axis)',visibility:'hidden'});svg.append(cross);
+ hit.addEventListener('pointermove',ev=>{const b=svg.getBoundingClientRect();const z=((ev.clientX-b.left-m.l)/(W-m.l-m.r))*2*zmax-zmax;cross.setAttribute('x1',lx(z));cross.setAttribute('x2',lx(z));cross.setAttribute('visibility','visible');
+  const rows=RES.map(r=>{const e=A(r,'fft','mg');let i=0,d=1e9;e.z.forEach((zz,j)=>{if(Math.abs(zz-z)<d){d=Math.abs(zz-z);i=j}});return `<b>${sci(e.prof_g_rms_err[i])}</b> <span class="tk" style="background:${RC[r]}"></span>${RL[r]}`});
+  showTip(ev,`z ≈ ${Math.round(z)} pc<br>${rows.join('<br>')}`);ev.stopPropagation()});
+ hit.addEventListener('pointerleave',()=>{cross.setAttribute('visibility','hidden');hideTip()});
+};
+
+/* midplane maps */
+const maps=()=>{
+ const box=document.getElementById('maps');
+ box.innerHTML=RES.map(r=>`<figure style="margin:0"><canvas class="hm" id="hm${r}" aria-label="Midplane potential difference map, ${RL[r]}"></canvas><div class="cbar"></div><div class="cbl" id="cb${r}"></div><figcaption class="note" style="margin-top:4px"><b style="color:var(--ink)">${RL[r]}</b></figcaption></figure>`).join('');
+ const rgb=v=>{const d=document.createElement('div');d.style.color=`var(${v})`;document.body.append(d);const c=getComputedStyle(d).color;d.remove();return (c.match(/[\d.]+/g)||[0,0,0]).slice(0,3).map(Number)};
+ const N=rgb('--neg'),Z=rgb('--mid'),P=rgb('--pos');
+ for(const r of RES){const s=A(r,'fft','mg').slice_dphi;const n=s.length;const cv=document.getElementById('hm'+r);cv.width=n;cv.height=n;const ctx=cv.getContext('2d');const im=ctx.createImageData(n,n);
+  const lim=Math.max(...s.flat().map(Math.abs));
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const v=Math.max(-1,Math.min(1,s[j][i]/lim));const a=Math.abs(v),c=v<0?N:P;const o=4*((n-1-j)*n+i);for(let k=0;k<3;k++)im.data[o+k]=Z[k]+(c[k]-Z[k])*a;im.data[o+3]=255}
+  ctx.putImageData(im,0,0);
+  document.getElementById('cb'+r).innerHTML=`<span>−${sci(lim)}</span><span>0</span><span>+${sci(lim)}</span>`;
+  cv.addEventListener('pointermove',ev=>{const b=cv.getBoundingClientRect();const i=Math.min(n-1,Math.floor((ev.clientX-b.left)/b.width*n)),j=n-1-Math.min(n-1,Math.floor((ev.clientY-b.top)/b.height*n));const L=1024;showTip(ev,`<b>${sci(s[j][i])}</b> × rms φ<br>x ≈ ${Math.round((i+.5)/n*L-L/2)} pc, y ≈ ${Math.round((j+.5)/n*L-L/2)} pc, ${RL[r]}`);ev.stopPropagation()});
+  cv.addEventListener('pointerleave',hideTip)}
+};
+
+/* drift */
+const drift=()=>{
+ const th='<tr><th>Resolution</th><th>Pair</th><th>ρ rms rel. diff.</th><th>cells > 1%</th><th>g mass-wt. diff.</th><th>Sinks in one run only</th></tr>';
+ let tb='';
+ for(const r of RES)for(const [a,b] of [['fft','mg'],['mgconv','mg']]){const e=A(r,a,b,'last');const so=[...e.sinks_only_ref.map(x=>`${x} (${a})`),...e.sinks_only_test.map(x=>`${x} (${b})`)];
+  tb+=`<tr><td>${RL[r]}</td><td>${a==='fft'?'MG vs FFT':'MG vs converged'}</td><td>${sci(e.rho_rms_rel_diff)}</td><td>${e['rho_ncells_diff_1e-2'].toLocaleString()}</td><td>${pct(e.g_massweighted_err)}</td><td>${so.length?esc(so.join(', ')):'none'}</td></tr>`}
+ document.getElementById('tDrift').innerHTML=`<thead>${th}</thead><tbody>${tb}</tbody>`;
+ const e8=A('8pc','fft','mg','last');
+ document.getElementById('driftText').innerHTML=`<p>At cycle 5047750 (92 cycles in) the density fields differ by more than 1% in at most a few hundred cells. At 8 pc both MG runs formed sinks ${e8.sinks_only_test.join(' and ')} that the FFT run did not: sink formation tests the local potential, and a few-percent change in g at a collapsing clump is enough to flip it. MG with 2 V-cycles and converged MG formed the same sinks at every resolution. The g difference itself stays where it was after the first cycle.</p>`;
+};
+
+const spend=()=>{document.getElementById('spend').textContent=D.spend||''};
+
+const all=()=>{weak();prof()};
+leg('lgProf',RES.map(r=>[RC[r],RL[r]]),true);
+step();cost();ablate();acc();bins();maps();drift();spend();all();
+const ro=new ResizeObserver(all);ro.observe(document.getElementById('cWeak'));ro.observe(document.getElementById('cProf'));
+const mq=matchMedia('(prefers-color-scheme: dark)');mq.addEventListener('change',maps);
+new MutationObserver(maps).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+}
+</script>
+</body>
+</html>
