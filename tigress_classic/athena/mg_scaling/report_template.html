@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MG vs FFT self-gravity weak scaling</title>
-<meta name="claude:search" content="A benchmark report that compares two self-gravity solvers, an FFT solver and a native multigrid solver, in a galactic-disk simulation at three resolutions on a supercomputer. Readers scan headline figures, weak-scaling line charts of gravity time and zone-cycles per second per rank, stacked step-time bars, a cost breakdown, accuracy tables, error profiles, cell-by-cell histograms of MG against FFT acceleration, and midplane maps of density, potential and the potential difference. Styled like a transit-authority performance report with a deep green header.">
+<meta name="claude:search" content="A benchmark report that compares two self-gravity solvers, an FFT solver and a native multigrid solver, in a galactic-disk simulation at three resolutions on a supercomputer. Readers scan headline figures, weak-scaling line charts of gravity time and zone-cycles per second per rank, stacked step-time bars, a cost breakdown, accuracy tables, error profiles, cell-by-cell histograms of MG against FFT acceleration, and midplane maps of density, potential and the potential difference. It opens with a note to the solver developer on the suspected cause of the multigrid overhead. Styled like a transit-authority performance report with a deep green header.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -70,6 +70,11 @@ th{color:var(--ink2);font-weight:600;font-size:13px}
 th:first-child,td:first-child{text-align:left}
 tr.hl td{font-weight:600}
 .note{font-size:14px;color:var(--ink2);max-width:72ch}
+.alex{background:var(--soft);border-bottom:1px solid var(--rule);padding:26px 0 22px}
+.alex .box{border-left:4px solid var(--coral);padding:2px 0 2px 18px;max-width:86ch}
+.alex h2{font-size:clamp(22px,2.6vw,30px);margin-bottom:10px}
+.alex ol{padding-left:1.3em;margin:8px 0}.alex li{margin:6px 0}
+.alex .lead{font-weight:600}
 .callout{border-left:3px solid var(--coral);padding:4px 0 4px 14px;margin:18px 0;max-width:72ch}
 .hm{width:100%;aspect-ratio:1;image-rendering:pixelated;border-radius:4px;display:block}
 .cbar{height:10px;border-radius:3px;background:linear-gradient(90deg,var(--neg),var(--mid),var(--pos));margin:8px 0 2px}
@@ -103,8 +108,20 @@ footer{padding:28px 0 48px;color:var(--ink2);font-size:14px}
 </div>
 </div></header>
 
+<section class="alex" id="for-alex" aria-labelledby="alexH"><div class="wrap"><div class="box">
+<h2 id="alexH">For Alex: the MG overhead looks like the y-pencil layout of the x3-face FFT</h2>
+<p class="lead">With <code>mg_fft_faces=true</code> the faces cost 3, 16 and 197 ms per solve at 96, 768 and 6144 ranks; with φ = 0 faces the same MG solve takes 3.8, 8.2 and 11 ms (BlockFFT: 6.3, 17, 55 ms). The exact coarsest solve and the shear-periodic seam cost nothing measurable.</p>
+<ol>
+<li><b>Suspected cause.</b> In <code>src/gravity/root_fft_gravity.cpp</code>, <code>RootBrickFFT::Pencil()</code> keeps z whole in the y pencils so the z recurrences of <code>BoundaryLayers()</code> stay on one rank, and so splits them over x only (<code>p &le; 1</code> for axis 1). At most n<sub>x</sub> ranks hold data: 256 of 6144 at 4 pc, each with a whole y–z plane (0.8 M complex values).</li>
+<li><b>Why it grows.</b> The x → y pencil remap (<code>fremap_[1]</code>, <code>collective = 0</code>) is point-to-point, so every x-pencil rank sends to every active y-pencil rank: n<sub>ranks</sub> × n<sub>x</sub> ≈ 6 k, 98 k and 1.6 M messages per solve. That is 16× per weak-scaling step; the face cost grew ×5.7 and then ×12.</li>
+<li><b>Possible fixes.</b> Split the y pencils in z as well and chain the up/down recurrences across the z segments (they are linear: each segment hands on its partial sum damped by e<sup>−k L</sup>); or add the third transpose to z pencils split over (k<sub>x</sub>, k<sub>y</sub>), as BlockFFT does; and try the collective (<code>MPI_Alltoallv</code>) remap.</li>
+<li><b>To confirm.</b> This is inferred from the ablations and the code, not from per-stage timers. Timers around <code>GatherRootDensity</code>, the shear <code>RollUnroll</code>, the two remaps in <code>BoundaryLayers</code>, <code>CollectLayers</code> and <code>DistributeFaces</code> would show where the 197 ms go. The 2 pc short-box runs (12288 ranks, 512 active rows, about 6 M messages per solve) are queued and will test the prediction.</li>
+</ol>
+<p class="note">Details and the measurements: <a href="#ablate">Ablations</a> and <a href="#cost">MG cost model</a>.</p>
+</div></div></section>
+
 <nav><div class="wrap scroll">
-<a href="#tput">Throughput</a><a href="#step">Step time</a><a href="#cost">MG cost model</a><a href="#ablate">Ablations</a><a href="#accuracy">Accuracy</a><a href="#drift">Divergence</a><a href="#setup">Setup</a>
+<a href="#for-alex">For Alex</a><a href="#tput">Throughput</a><a href="#step">Step time</a><a href="#cost">MG cost model</a><a href="#ablate">Ablations</a><a href="#accuracy">Accuracy</a><a href="#drift">Divergence</a><a href="#setup">Setup</a>
 </div></nav>
 
 <section id="tput"><div class="wrap">
