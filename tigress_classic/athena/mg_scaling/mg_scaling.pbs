@@ -13,6 +13,10 @@
 #   16 pc   64x64x768    96 ranks   1 node  (96 ranks on the node: 6 per CCD)
 #    8 pc 128x128x1536  768 ranks   3 nodes (256 per node)
 #    4 pc 256x256x3072 6144 ranks  24 nodes (256 per node)
+# and the short box (BOX=z1536, z = -1536..1536, make_short_rst.pbs) at PPN=192 ranks per node:
+#    8 pc 128x128x384   192 ranks   1 node
+#    4 pc 256x256x768  1536 ranks   8 nodes
+#    2 pc 512x512x1536 12288 ranks 64 nodes
 # Both executables come from one source tree (build.sh): tigris_crmhd-{blockfft,mg}-gcc-mgscale.
 # Each run restarts the checkpoint for NCYC cycles with job/output_timing and
 # time/ncycle_out_timing=10; ../../../tigress_ncr/bench/parse_loop_time.py reduces the
@@ -23,8 +27,7 @@
 # Solvers: fft (BlockFFT, as in production), mg (native multigrid, MG_ITER V-cycles per solve)
 # and mgconv (the same multigrid converged to stall, threshold = 0: the accuracy reference
 # that separates the discretisation difference from the iteration error of mg).
-# Two waves: the 16 and 8 pc runs at the same time on disjoint nodes (4 nodes per solver),
-# then the 4 pc runs one after the other on all 24 nodes.
+# Runs that fit side by side in the job's nodes run at the same time (see the loop below).
 #
 # Network: FI_CXI_RX_MATCH_MODE=hybrid for every run (default here; the 4 pc mg run of job
 # 285683 died in its set-up with "LE exhaustion during flow control,
@@ -58,6 +61,18 @@
 #   SHOW_DEFECT: <gravity>/show_defect, one line per solve in out.txt [true; the fixed-count
 #              solve computes the defect norm anyway]
 #   KEEP_RST  : 1 = keep TIGRESS.final.rst (written at the end of every run)
+#   BOX       : checkpoint set: "" = the full box (z = +-6144: LGR4_crmhd-<res>-mb32.t565.rst),
+#               z1536 = the short box from make_short_rst.pbs (8/4/2 pc,
+#               LGR4_crmhd-<res>-z1536-mb32.t565.rst). Runs are named <res>[-<BOX>]-<solver>.
+#   PPN       : MPI ranks per node [256]. Each resolution uses blocks/PPN nodes; ranks are
+#               spread evenly over the 16 CCDs (cpu_bind in env.sh). Runs that fit together
+#               in the job's nodes run at the same time, smallest first.
+#   ACCURACY  : 1 = run analyze_accuracy.py at the end [1]; 0 for big jobs (accuracy_hist.pbs
+#               does it on one node afterwards)
+#
+# Short-box set (192 ranks per node: 8 pc 1 node, 4 pc 8 nodes, 2 pc 64 nodes):
+#   qsub -l select=64:ncpus=256:mpiprocs=192:model=tur_ath \
+#        -v BOX=z1536,PPN=192,RES="8pc 4pc 2pc",ACCURACY=0 mg_scaling.pbs
 #   FI_CXI_RX_MATCH_MODE: libfabric CXI receive matching [hybrid]
 
 RES=${RES:-16pc 8pc 4pc}
@@ -67,6 +82,9 @@ REPEATS=${REPEATS:-1}
 MG_ITER=${MG_ITER:-niteration=2}
 MG_EXACT=${MG_EXACT:-true}
 SHOW_DEFECT=${SHOW_DEFECT:-true}
+BOX=${BOX:-}
+PPN=${PPN:-256}
+ACCURACY=${ACCURACY:-1}
 CC=gcc
 PID=TIGRESS
 
@@ -91,7 +109,8 @@ load_toolchain "$CC" || exit 1
 export OMP_NUM_THREADS=1 FI_PROVIDER=cxi FI_CXI_RX_MATCH_MODE=${FI_CXI_RX_MATCH_MODE:-hybrid}
 mapfile -t NODES < <(sort -u "$PBS_NODEFILE")
 echo "$(date) job $JOBID: ${#NODES[@]} nodes: ${NODES[*]}"
-echo "RES=$RES SOLVERS=$SOLVERS NCYC=$NCYC REPEATS=$REPEATS MG_ITER=$MG_ITER MG_EXACT=$MG_EXACT" \
+echo "RES=$RES BOX=$BOX PPN=$PPN SOLVERS=$SOLVERS NCYC=$NCYC REPEATS=$REPEATS MG_ITER=$MG_ITER" \
+     "MG_EXACT=$MG_EXACT" \
      "FI_CXI_RX_MATCH_MODE=$FI_CXI_RX_MATCH_MODE"
 
 # rst_header <file>: nblocks ncycle time
@@ -104,20 +123,23 @@ print(struct.unpack('i', b[p:p + 4])[0], struct.unpack('i', b[p + 136:p + 140])[
       repr(struct.unpack('d', b[p + 120:p + 128])[0]))" "$1"
 }
 
+rst_of() { echo "$RSTDIR/LGR4_crmhd-$1${BOX:+-$BOX}-mb32.t565.rst"; }
+
 # run_one <res> <solver> <rep> <first node index> <nodes>
 run_one() {
     local res=$1 solver=$2 rep=$3 n0=$4 nn=$5
-    local rst=$RSTDIR/LGR4_crmhd-$res-mb32.t565.rst
+    local rst=$(rst_of "$res")
     local grav=$([ "$solver" == fft ] && echo blockfft || echo mg)
     local exe=tigris_crmhd-$grav-$CC-mgscale.exe
-    local name=$res-$solver-$JOBID.r$rep
+    local name=$res${BOX:+-$BOX}-$solver-$JOBID.r$rep
     local rundir=$RUNBASE/$name
     [ -f "$rst" ] || { echo "$name: missing $rst"; return; }
     [ -x "$PBSDIR/$exe" ] || { echo "$name: missing $PBSDIR/$exe (build.sh)"; return; }
     local nb ncyc0 t0
     read -r nb ncyc0 t0 < <(rst_header "$rst")
     local ppn=$(( (nb + nn - 1) / nn ))
-    (( nb % nn == 0 && ppn <= 256 )) || { echo "$name: $nb ranks do not fit $nn nodes"; return; }
+    (( nb % nn == 0 && ppn <= 256 && ppn % 16 == 0 )) ||
+        { echo "$name: $nb ranks do not fit $nn nodes in multiples of 16"; return; }
     local hosts=$(IFS=,; echo "${NODES[*]:$n0:$nn}")
     mkdir -p "$rundir" && cd "$rundir" || return
     cp "$PBSDIR/$exe" "$PBSDIR/${exe%.exe}.buildinfo" .
@@ -189,7 +211,7 @@ EOF
     $launch "./$exe" -r "$rst" $inputs -t 00:40:00 $params 1> out.txt 2> err.txt
     local rc=$? T1=$(date +%s)
     $PY "$BENCHDIR/parse_loop_time.py" $PID.loop_time.txt \
-        machine=athena res=$res solver=$solver nranks=$nb nodes=$nn job=$JOBID.r$rep rc=$rc \
+        machine=athena res=$res${BOX:+-$BOX} solver=$solver nranks=$nb nodes=$nn job=$JOBID.r$rep rc=$rc \
         job_wall=$((T1 - T0)) \
         opts="rx=$FI_CXI_RX_MATCH_MODE$([ "$solver" != fft ] && echo " $iter exact=$exact x1=$x1bc x3=$x3bc")" > summary.txt
     cat summary.txt >> "$RESULTS"
@@ -201,25 +223,25 @@ EOF
     rm -f "./$exe"
 }
 
-# wave 1: 16 and 8 pc together on disjoint nodes; wave 2: 4 pc on all 24 nodes
-declare -A NNODES=([16pc]=1 [8pc]=3 [4pc]=24)
+# Runs are packed onto the job's nodes in order (resolutions as listed in RES, smallest first):
+# a run starts on the next free nodes, and when it does not fit, the running ones are waited
+# for. The full-box default (16/8/4 pc at 256 per node, 24 nodes) runs 16 and 8 pc together,
+# then the 4 pc runs one after the other.
 for rep in $(seq 1 "$REPEATS"); do
     next=0
-    for res in 16pc 8pc; do
-        [[ " $RES " == *" $res "* ]] || continue
+    for res in $RES; do
+        rst=$(rst_of "$res")
+        [ -f "$rst" ] || { echo "$res: missing $rst"; continue; }
+        read -r nb _ _ < <(rst_header "$rst")
+        nn=$(( (nb + PPN - 1) / PPN ))
+        if (( nn > ${#NODES[@]} )); then echo "$res needs $nn nodes at $PPN per node"; continue; fi
         for solver in $SOLVERS; do
-            nn=${NNODES[$res]}
             if (( next + nn > ${#NODES[@]} )); then wait; next=0; fi
             run_one "$res" "$solver" "$rep" "$next" "$nn" &
             next=$((next + nn))
         done
     done
     wait
-    if [[ " $RES " == *" 4pc "* ]]; then
-        if (( ${#NODES[@]} < 24 )); then echo "4pc needs 24 nodes"; else
-            for solver in $SOLVERS; do run_one 4pc "$solver" "$rep" 0 24; done
-        fi
-    fi
 done
 echo "$(date) runs done"
 
@@ -227,7 +249,7 @@ echo "$(date) runs done"
 APY=/home1/ckim14/myenv/bin/python
 export OMP_NUM_THREADS=16
 $APY "$HERE/analyze_timing.py" "$RUNBASE" "$JOBID" --out "$RUNBASE/timing-$JOBID.json"
-if [[ " $SOLVERS " == *" fft "* || " $SOLVERS " == *" mgconv "* ]]; then
+if [[ $ACCURACY == 1 && ( " $SOLVERS " == *" fft "* || " $SOLVERS " == *" mgconv "* ) ]]; then
     $APY "$HERE/analyze_accuracy.py" "$RUNBASE" "$JOBID" --out "$RUNBASE/accuracy-$JOBID.json"
 fi
 echo "$(date) done"

@@ -88,7 +88,7 @@ footer{padding:28px 0 48px;color:var(--ink2);font-size:14px}
 <header><div class="wrap hgrid">
 <div>
 <h1>Native multigrid gravity costs 3.8× the FFT solve at 6144 ranks</h1>
-<p class="lede">TIGRESS LGR4 CRMHD restart at t = 565, weak-scaled from 96 to 6144 ranks (32³ cells per rank) on NASA Athena. MG agrees with BlockFFT to a few percent in the mass-weighted gravitational acceleration, but each MG solve carries a fixed overhead that grows with the rank count, to 0.2 s per solve at 6144 ranks, so at 4 pc the full step takes twice as long.</p>
+<p class="lede">TIGRESS LGR4 CRMHD restart at t = 565, weak-scaled from 96 to 6144 ranks (32³ cells per rank) on NASA Athena. MG agrees with BlockFFT to a few percent in the mass-weighted gravitational acceleration, but each MG solve carries a fixed overhead that grows with the rank count, to 0.2 s per solve at 6144 ranks, so at 4 pc the full step takes twice as long. Ablations put all of that overhead in the root-grid FFT that computes the x3 face values; without it the multigrid solve takes 11 ms, a fifth of BlockFFT's.</p>
 <div class="figs">
 <div><b>0.110 s</b><span>FFT gravity per cycle, 4 pc</span></div>
 <div><b class="bad">0.417 s</b><span>MG gravity per cycle, 4 pc</span></div>
@@ -149,7 +149,7 @@ footer{padding:28px 0 48px;color:var(--ink2);font-size:14px}
 <div class="txt">
 <p>The production setting (<code>niteration=2</code>) does exactly 2 V-cycles per solve after the first. The converged run (<code>threshold=0</code>) does 9.5 to 10.2 on average. Their difference gives the cost of one V-cycle, and the rest of the MG solve is fixed: it does not depend on how many V-cycles run.</p>
 <p>A V-cycle costs 1.2, 2.3 and 3.1 ms at 96, 768 and 6144 ranks, which is a reasonable weak scaling for a multigrid hierarchy. The fixed part grows from 4.5 ms to 19.5 ms to 202 ms. From 768 to 6144 ranks it rises 10×, faster than the 8× rank count, and at 4 pc it alone is 3.7× the whole FFT solve.</p>
-<p>Turning on convergence therefore costs little (11% more gravity time at 4 pc) and changes the answer by 10⁻⁵ of g (see Accuracy). The thing to fix is the fixed part.</p>
+<p>Turning on convergence therefore costs little (11% more gravity time at 4 pc) and changes the answer by 10⁻⁵ of g (see Accuracy). The thing to fix is the fixed part, and the ablations below show it is the root-grid FFT that supplies the x3 faces.</p>
 </div>
 <div>
 <div class="legend" id="lgCost"></div>
@@ -160,8 +160,12 @@ footer{padding:28px 0 48px;color:var(--ink2);font-size:14px}
 </div></section>
 
 <section id="ablate"><div class="wrap">
-<h2 id="abH">Which part of the MG setup carries the overhead</h2>
-<div id="abText" class="txt"><p>Ablation job pending.</p></div>
+<h2 id="abH">The overhead is the root-grid FFT for the x3 faces</h2>
+<div id="abText" class="txt">
+<p>Job 285697 reran MG at all three resolutions with one piece of the setup changed at a time. Exact coarsest solve off (<code>mg_exact_coarsest=false</code>) and a plain periodic x1 seam instead of shear-periodic change nothing that matters: 209 and 199 ms per solve at 4 pc against 208. Replacing the root-grid FFT x3 faces (<code>mg_fft_faces=true</code>, <code>ix3_bc=user</code>) with φ = 0 on the x3 faces drops the solve to 11 ms, a fifth of BlockFFT's 55 ms. The faces cost 3, 16 and 197 ms per solve at 96, 768 and 6144 ranks: they are the whole fixed part of the cost model above.</p>
+<p>Why the faces scale badly: <code>RootBrickFFT</code> transforms the root-grid density in x and then in y, and keeps z whole in its y pencils so that the z sums of the disk Green's function stay on one rank. Those pencils are split along x only (<code>Pencil()</code>: <code>p &le; 1</code> for axis 1), so at most n<sub>x</sub> ranks hold data: 64, 128 and 256 of the 96, 768 and 6144 ranks, each with a whole y–z plane. The x-pencil → y-pencil remap is point-to-point (<code>collective = 0</code>), so every x-pencil rank sends to every active y-pencil rank: about 6 k, 98 k and 1.6 M messages per solve, 16× more at each weak-scaling step, which matches the growth of the face cost (×5.7, then ×12). Splitting the y pencils in z too and joining the z recurrences across ranks (they are linear: each segment passes its sum on, damped by e<sup>−k L</sup>), or a third transpose to z pencils split over (k<sub>x</sub>, k<sub>y</sub>) as BlockFFT does, would spread the work and messages over all ranks.</p>
+<p class="note">mgdir and mgplain solve a different problem (φ = 0 on the x3 faces) from a warm start computed with the right faces, so their 2 V-cycles do not converge (rms defect ~10<sup>−2</sup>): they time the multigrid alone, not a usable answer. mgnoex and mgper converge like mg (defect ~10<sup>−8</sup>).</p>
+</div>
 <div class="legend" id="lgAb"></div>
 <div id="cAb"></div>
 <div class="scroll"><table id="tAb"></table></div>
