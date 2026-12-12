@@ -1,0 +1,29 @@
+#!/bin/bash
+#PBS -N mg-acc-hist
+#PBS -q normal
+#PBS -W group_list=s2800
+#PBS -l select=1:ncpus=256:model=tur_ath
+#PBS -l walltime=00:45:00
+#PBS -j oe
+#
+# Re-run analyze_accuracy.py on finished mg_scaling.pbs runs, restricted to the comparisons
+# the report needs (default: rep 1, the first-cycle dump, MG against BlockFFT), to add the
+# cell-by-cell g histograms. Output: $RUNBASE/accuracy-$JOB-hist.json.
+#   qsub -v JOB=285694 accuracy_hist.pbs
+#   JOB   : mg_scaling.pbs job id whose runs to compare [285694]
+#   REPS  : repeats [1]
+#   FILES : substring of the dump names [acc1]
+#   PAIRS : ref:test pairs [fft:mg]
+set -euo pipefail
+HERE=/home1/ckim14/tigris_scripts/tigress_classic/athena/mg_scaling
+RUNBASE=/nobackup/$USER/mg_scaling/runs
+JOB=${JOB:-285694}
+REPS=${REPS:-1}
+FILES=${FILES:-acc1}
+PAIRS=${PAIRS:-fft:mg}
+APY=/home1/ckim14/myenv/bin/python
+cd "$RUNBASE"
+# shellcheck disable=SC2086  # REPS and PAIRS are lists
+/usr/bin/time -v "$APY" "$HERE/analyze_accuracy.py" "$RUNBASE" "$JOB" \
+    --out "$RUNBASE/accuracy-$JOB-hist.json" --reps $REPS --files "$FILES" --pairs $PAIRS \
+    2>&1 | grep -vE "^\s+(Average|Socket|Signals|Swaps|File system|Page size|Exit status|Minor|Major|Volun|Invol|Percent|System time|User time)"

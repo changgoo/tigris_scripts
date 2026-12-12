@@ -20,8 +20,14 @@ first cycle; TIGRESS.acc.NNNNN.athdf: every 50 cycles) is compared over the acti
         place of the largest difference. Sink particles that formed in only one run (from the
         TIGRESS.par<pid>.csv files) are listed: a different potential can flip a formation.
   bins  the g error and its share of sum(rho |dg|) in density quantile bins.
+  hist  cell-by-cell distributions: 2D histogram of log10 |g| (reference vs test) and 1D
+        histograms of log10 |dg|/|g| and of log10 |g_test|/|g_ref|, each by volume (cell
+        counts) and by mass.
 
-    analyze_accuracy.py RUNBASE JOBID [--out accuracy.json]
+    analyze_accuracy.py RUNBASE JOBID [--out accuracy.json] [--reps 1 ...]
+                        [--files acc1] [--pairs fft:mg ...]
+
+--reps, --files (a substring of the dump name) and --pairs restrict the comparisons.
 
 Writes a JSON file of scalars and z profiles for the report.
 """
@@ -153,7 +159,34 @@ def compare(fft, mg):
     prms = np.sqrt((pf_dev**2).mean())
     r["slice_dphi_mid"] = (s[::step, ::step] / prms).astype(np.float32).tolist()
     r["slice_phi_mid"] = (pf_dev[k0, ::step, ::step] / prms).astype(np.float32).tolist()
+    r["hist"] = histograms(gmag, np.sqrt(sum(c**2 for c in gm)), dg, rho)
     return r
+
+
+def histograms(gref, gtest, dg, rho, nb=160):
+    """Cell-by-cell distributions of |g| (test against reference) and of the error."""
+    tiny = 1e-300
+    lr, lt = np.log10(np.maximum(gref, tiny)).ravel(), np.log10(np.maximum(gtest, tiny)).ravel()
+    w = rho.ravel()
+    lo = float(np.floor(np.percentile(lr, 0.01) * 4) / 4)
+    hi = float(np.ceil(lr.max() * 4) / 4)
+    edges = np.linspace(lo, hi, nb + 1)
+    ratio = lt - lr
+    lr, lt = np.clip(lr, lo, hi), np.clip(lt, lo, hi)  # out-of-range cells go to the end bins
+    h_vol = np.histogram2d(lr, lt, bins=[edges, edges])[0]
+    h_mass = np.histogram2d(lr, lt, bins=[edges, edges], weights=w)[0]
+    rel_edges = np.linspace(-9, 1, 101)
+    rel = np.log10(np.maximum(dg.ravel(), tiny) / np.maximum(gref.ravel(), tiny))
+    ratio_edges = np.linspace(-0.5, 0.5, 101)
+    out = {"edges": edges.tolist(), "g2d_vol": h_vol.astype(np.int64).tolist(),
+           "g2d_mass": [[float(f"{v:.4g}") for v in row] for row in h_mass / w.sum()],
+           "rel_edges": rel_edges.tolist(), "ratio_edges": ratio_edges.tolist()}
+    for name, x, e in (("rel", rel, rel_edges), ("ratio", ratio, ratio_edges)):
+        xc = np.clip(x, e[0], e[-1])  # out-of-range values go to the end bins
+        out[f"{name}_vol"] = (np.histogram(xc, bins=e)[0] / x.size).tolist()
+        out[f"{name}_mass"] = (np.histogram(xc, bins=e, weights=w)[0] / w.sum()).tolist()
+    out["ncells"] = int(lr.size)
+    return out
 
 
 def sink_ids(rundir):
@@ -169,7 +202,11 @@ def main():
     ap.add_argument("runbase")
     ap.add_argument("jobid")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--reps", nargs="+", type=int, default=None)
+    ap.add_argument("--files", default=None, help="substring of the dump file name")
+    ap.add_argument("--pairs", nargs="+", default=None, help="ref:test, e.g. fft:mg")
     args = ap.parse_args()
+    pairs = [tuple(p.split(":")) for p in args.pairs] if args.pairs else PAIRS
     results = []
     runs = {}
     for d in glob.glob(os.path.join(args.runbase, f"*-{args.jobid}.r*")):
@@ -177,7 +214,9 @@ def main():
         if m:
             runs[(m.group(1), m.group(2), int(m.group(4)))] = d
     for (res, ref, rep), ref_dir in sorted(runs.items()):
-        for pref, ptest in PAIRS:
+        if args.reps and rep not in args.reps:
+            continue
+        for pref, ptest in pairs:
             if ref != pref or (res, ptest, rep) not in runs:
                 continue
             test_dir = runs[(res, ptest, rep)]
@@ -185,6 +224,8 @@ def main():
             only_test = sorted(sink_ids(test_dir) - sink_ids(ref_dir))
             for f in sorted(glob.glob(os.path.join(ref_dir, "TIGRESS.acc*.athdf"))):
                 g = os.path.join(test_dir, os.path.basename(f))
+                if args.files and args.files not in os.path.basename(f):
+                    continue
                 if not os.path.exists(g):
                     continue
                 a, b = read_athdf(f), read_athdf(g)
