@@ -1,0 +1,48 @@
+#!/bin/bash
+#PBS -N lgr4-postproc
+#PBS -q normal
+#PBS -W group_list=s2800
+#PBS -l select=4:ncpus=256:model=tur_ath
+#PBS -l walltime=03:00:00
+#PBS -j oe
+#
+# The usual TIGRESS-CR post-processing (TIGRESS-CR/python/plot_slices.py: cr_snapshot,
+# cr_slices, cr_snapshot_prj and snapshot PNGs, PDFs, and movies/*.mp4) for the LGR4 4 pc run,
+# through postproc_slices.py: only finished dumps, and only snapshots without PNGs yet, so it
+# can be rerun after each segment. A snapshot is done when snapshot/snapshot_NNNNN.png and
+# pdf/nH-pok_mag.NNNNN.nc (the last PDF) exist: delete a dump only then, and not while this runs.
+# 16 ranks per node (a 4 pc snapshot is ~20 GB on disk);
+# each rank's peak memory is printed (rank-maxrss, KB). A snapshot's PDFs take ~1.5 h.
+# Then make_progress.py --render: the progress page's slice sprites, movies and web copies,
+# and (ARCHIVE=1, default) archive.pbs: the finished dumps to Lou, then removed from /nobackup.
+#   qsub postproc.pbs                      # RUNDIR, PPN through -v
+set -uo pipefail
+RUNDIR=${RUNDIR:-/nobackup/ckim14/tigress_classic/LGR4-crmhd-4pc-crprod-t550}
+PPN=${PPN:-16}
+HERE=/home1/ckim14/tigris_scripts/tigress_classic/athena/lgr4_4pc_progress
+sort -u "$PBS_NODEFILE" > "$HERE/hosts.$PBS_JOBID"
+NN=$(wc -l < "$HERE/hosts.$PBS_JOBID")
+export PYTHONPATH=$HOME/pyathena_tigris:${PYTHONPATH:-}
+export MPLBACKEND=Agg OMP_NUM_THREADS=8
+cd "$RUNDIR"
+echo "$(date +%T) $NN nodes x $PPN ranks on $RUNDIR"
+$HOME/myenv/bin/mpiexec -f "$HERE/hosts.$PBS_JOBID" --ppn "$PPN" -n $((NN * PPN)) \
+    /usr/bin/time -f "rank-maxrss %M KB, %e s" $HOME/myenv/bin/python -m mpi4py "$HERE/postproc_slices.py" "$RUNDIR"
+RC=$?
+echo "$(date +%T) plot_slices exit $RC"
+ls -la "$RUNDIR/movies" 2>/dev/null
+for d in cr_snapshot cr_slices cr_snapshot_prj snapshot cr_acoustic_plot; do
+    echo "$d: $(ls "$RUNDIR/$d" 2>/dev/null | wc -l) files"
+done
+rm -f "$HERE/hosts.$PBS_JOBID"
+# progress page: sprites of new dumps, the slice movies and web copies of the movies above
+cd "$HERE" && $HOME/myenv/bin/python make_progress.py --render
+# then archive the finished dumps to Lou and remove them (archive.pbs, one node; ARCHIVE=0 to
+# skip). Only if plot_slices ended cleanly, and not while another archive job is waiting/running.
+if [[ $RC == 0 && ${ARCHIVE:-1} == 1 ]]; then
+    if [[ -n $(qselect -u "$USER" -N lgr4-archive -s QHRW 2>/dev/null) ]]; then
+        echo "archive: a job is already queued or running"
+    else
+        qsub -v "RUNDIR=$RUNDIR" "$HERE/archive.pbs"
+    fi
+fi

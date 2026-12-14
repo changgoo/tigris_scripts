@@ -46,10 +46,18 @@
 #   TAG      : suffix of the run-directory name
 #   SUFFIX, CC: exe tigris_crmhd-blockfft-<CC>-<SUFFIX>.exe [tigress_cr_prod, gcc]
 #   RST_LAST : with -r, set output4/next_time once
-#   NO_CHAIN : 1 = do not resubmit on the walltime limit (short test jobs)
+#   NO_CHAIN : 1 = do not resubmit on the walltime limit, and no post-processing (tests)
+#   POSTPROC : 0 = do not submit the post-processing job at the end
 # Athena's -t soft limit is the PBS walltime minus 30 minutes (a fifth of it for short jobs).
 # Stops on it (exit code 3) and resubmits itself with STARTFLAG=-r (same queue, nodes and
-# walltime). There is no post-processing job on Athena yet.
+# walltime).
+# Post-processing: at the end of every segment (any exit code; not with NO_CHAIN=1 or
+# POSTPROC=0) it submits lgr4_4pc_progress/postproc.pbs (normal queue, 4 nodes, <= 3 h):
+# TIGRESS-CR/python/plot_slices.py on the dumps that have no plots yet, its movies, and the
+# progress page's sprites and movies; it then submits lgr4_4pc_progress/archive.pbs, which
+# copies the dumps with all products made to Lou (shiftc, verified) and removes them here
+# (archive_dumps.sh). If a postproc job is already waiting, that one covers
+# this segment's dumps; if one is running, the new one waits for it (depend=afterany).
 
 CC=${CC:-gcc}
 SUFFIX=${SUFFIX:-tigress_cr_prod}
@@ -194,4 +202,19 @@ if [[ $EXITCODE -eq 3 && "${NO_CHAIN:-0}" != "1" ]]; then
         -l "select=$NODES:ncpus=$CORES_PER_NODE:mpiprocs=$PPN:model=$PBS_MODEL" \
         -v "STARTFLAG=-r,TLIM=$TLIM,SRC_RST=$SRC_RST,TAG=$TAG,CC=$CC,SUFFIX=$SUFFIX" \
         "$SCRIPT"
+fi
+
+# Post-processing of the dumps written so far (lgr4_4pc_progress/postproc.pbs)
+if [[ "${NO_CHAIN:-0}" != "1" && "${POSTPROC:-1}" == "1" ]]; then
+    PPJOB=$PBSDIR/lgr4_4pc_progress/postproc.pbs
+    PPNAME=$(sed -n 's/^#PBS -N *//p' "$PPJOB")
+    WAITING=$(qselect -u "$USER" -N "$PPNAME" -s QHW 2>/dev/null | head -1)
+    RUNNING=$(qselect -u "$USER" -N "$PPNAME" -s R 2>/dev/null | head -1)
+    if [[ -n $WAITING ]]; then
+        echo "Post-processing: $WAITING is waiting and will cover this segment"
+    else
+        echo "Post-processing: submitting $PPJOB${RUNNING:+ after $RUNNING}"
+        cd "$PBSDIR/lgr4_4pc_progress" && qsub ${RUNNING:+-W depend=afterany:$RUNNING} \
+            -v "RUNDIR=$RUNDIR" "$PPJOB"
+    fi
 fi
