@@ -209,10 +209,13 @@ def main():
     pairs = [tuple(p.split(":")) for p in args.pairs] if args.pairs else PAIRS
     results = []
     runs = {}
-    for d in glob.glob(os.path.join(args.runbase, f"*-{args.jobid}.r*")):
-        m = re.match(r"(.+)-(fft|mg|mgconv)-(\d+)\.r(\d+)$", os.path.basename(d))
-        if m:
-            runs[(m.group(1), m.group(2), int(m.group(4)))] = d
+    # jobid may list several jobs (a,b,c): a run of a later job replaces the same run of an
+    # earlier one (reruns of failed runs)
+    for job in args.jobid.split(","):
+        for d in glob.glob(os.path.join(args.runbase, f"*-{job}.r*")):
+            m = re.match(r"(.+)-(fft|afft|mg|mgconv)-(\d+)\.r(\d+)$", os.path.basename(d))
+            if m and os.path.exists(os.path.join(d, "TIGRESS.acc1.00000.athdf")):
+                runs[(m.group(1), m.group(2), int(m.group(4)))] = d
     for (res, ref, rep), ref_dir in sorted(runs.items()):
         if args.reps and rep not in args.reps:
             continue

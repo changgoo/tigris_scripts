@@ -32,7 +32,7 @@ FACE_LINE = re.compile(r"^RootFFT_timer (\w+) ([-+.\deE]+) ([-+.\deE]+)")
 
 def run_timing(rundir):
     name = os.path.basename(rundir)
-    m = re.match(r"(.+)-(fft|mg|mgconv|mgnoex|mgdir|mgper|mgplain)-(\d+)\.r(\d+)$", name)
+    m = re.match(r"(.+)-(fft|afft|mg|mgconv|mgnoex|mgdir|mgper|mgplain)-(\d+)\.r(\d+)$", name)
     if not m:
         return None
     res, solver, job, rep = m.groups()

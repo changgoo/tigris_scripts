@@ -2,14 +2,22 @@
 """Collect timing-*.json and accuracy-*.json into one compact JSON for the report page.
 
 usage: report_data.py RUNS_DIR OUT.json --timing JOB [JOB ...] --accuracy JOB
+                      [--short-timing JOB ...] [--short-accuracy FILE ...]
                       [--html report_template.html OUT.html] [--spend TEXT]
+                      [--v2-timing JOB ...] [--v2-short-timing JOB ...]
+                      [--v2-accuracy FILE ...] [--v2-commit TEXT]
 
 Timing: phase means are averaged over repeats; per-solve MG costs use 2 solves per cycle
 (the VL2 integrator solves gravity in both stages). Accuracy: rep 1, the first-cycle dump
 (acc1), where both runs advanced from the same restart, plus the last dump (cycle 5047750).
+Short box (z = +-1536, 192 ranks per node): timing as above plus the x3-face stage timers;
+accuracy as scalar metrics from the accuracy_hist.pbs outputs (first-cycle dump only).
+v2: the same two sets rerun with a newer solver (AlexanderCMayer 75ad25926, x3-face root FFT
+spread over all ranks); --v2-accuracy takes the accuracy_hist.pbs outputs of both boxes.
 """
 import argparse
 import json
+import math
 import statistics
 from pathlib import Path
 
@@ -18,11 +26,18 @@ import numpy as np
 PHASES = ["All", "SelfGravity", "TimeIntegratorTaskList", "OpSplit"]
 
 
-def timing(runs, jobs):
+def timing(runs, jobs, drop=()):
+    """jobs: job ids, or job:solver[,solver] to take only those solvers from a job."""
     rows = {}
-    for job in jobs:
+    for spec in jobs:
+        job, _, only = spec.partition(":")
+        only = set(only.split(",")) if only else None
         for r in json.loads((runs / f"timing-{job}.json").read_text()):
-            if not r.get("ok"):
+            if only and r["solver"] not in only:
+                continue
+            # a run killed after its start-up can still carry ok: require rc 0 and windows
+            if (not r.get("ok") or r.get("rc") != 0 or not r.get("windows")
+                    or r["name"] in drop):
                 continue
             key = (r["res"], r["solver"])
             rows.setdefault(key, []).append(r)
@@ -53,6 +68,12 @@ def timing(runs, jobs):
                 comp[g] = comp.get(g, 0.0) + t / len(rs)
         comp["TIgap"] = e["TimeIntegratorTaskList"] - sum(comp.values())
         e["comp"] = comp
+        # x3-face stage timers (ms per solve: mean over ranks, slowest rank), MG exe with
+        # root_fft_timers.patch only
+        fr = [r["faces"] for r in rs if r.get("faces")]
+        if fr:
+            e["faces"] = {k: {q: statistics.mean(f[k][q] for f in fr)
+                              for q in ("mean_ms", "max_ms")} for k in fr[0]}
         ti = rs[0]["tasks"]["TimeIntegrator"]["tasks"]
         e["ti_tasks"] = {k: statistics.mean(r["tasks"]["TimeIntegrator"]["tasks"][k] for r in rs)
                          for k in sorted(ti, key=lambda k: -ti[k])[:8]}
@@ -95,6 +116,23 @@ def accuracy(runs, job):
     return out
 
 
+def short_accuracy(paths):
+    """Scalar metrics of the first-cycle comparisons (accuracy_hist.pbs output), from the
+    lowest repeat present for each (res, ref, test)."""
+    best = {}
+    for path in paths:
+        for a in json.loads(Path(path).read_text()):
+            if "acc1" not in a["file"]:
+                continue
+            key = (a["res"], a["ref"], a["test"])
+            if key in best and best[key]["rep"] <= a["rep"]:
+                continue
+            e = {k: a[k] for k in a if not isinstance(a[k], (list, dict))}
+            e["sinks_only_ref"], e["sinks_only_test"] = a["sinks_only_ref"], a["sinks_only_test"]
+            best[key] = e
+    return list(best.values())
+
+
 def histograms(path, rebin=2):
     """The cell-by-cell g histograms of the first-cycle MG vs FFT comparison, rep 1."""
     out = {}
@@ -119,24 +157,52 @@ def histograms(path, rebin=2):
     return out
 
 
+def finite(x):
+    """NaN and inf -> None: JSON.parse rejects them (e.g. the halo metric of the short box,
+    which has no cells at |z| > 3000 pc), and one bad value stops the whole page."""
+    if isinstance(x, float):
+        return x if math.isfinite(x) else None
+    if isinstance(x, dict):
+        return {k: finite(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [finite(v) for v in x]
+    return x
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("runs", type=Path)
     ap.add_argument("out", type=Path)
     ap.add_argument("--timing", nargs="+", required=True)
     ap.add_argument("--accuracy", required=True)
+    ap.add_argument("--short-timing", nargs="+", default=[])
+    ap.add_argument("--short-accuracy", nargs="+", default=[], type=Path)
     ap.add_argument("--html", nargs=2, type=Path, metavar=("TEMPLATE", "OUT"))
     ap.add_argument("--spend", default="")
     ap.add_argument("--hist", nargs=2, type=Path, metavar=("ACCURACY_HIST.json", "OUT.json"),
                     help="accuracy_hist.pbs output -> histogram file the page fetches")
+    ap.add_argument("--v2-timing", nargs="+", default=[])
+    ap.add_argument("--v2-short-timing", nargs="+", default=[])
+    ap.add_argument("--v2-accuracy", nargs="+", default=[], type=Path)
+    ap.add_argument("--v2-commit", default="")
+    ap.add_argument("--v2-drop", nargs="+", default=[],
+                    help="run names left out of the v2 means (disturbed repeats)")
     a = ap.parse_args()
     data = {"timing": timing(a.runs, a.timing), "accuracy": accuracy(a.runs, a.accuracy),
-            "spend": a.spend}
-    text = json.dumps(data, separators=(",", ":"))
+            "spend": a.spend, "short": timing(a.runs, a.short_timing),
+            "short_acc": short_accuracy(a.short_accuracy)}
+    if a.v2_timing or a.v2_short_timing:
+        data["v2"] = {"timing": timing(a.runs, a.v2_timing, a.v2_drop),
+                      "short": timing(a.runs, a.v2_short_timing, a.v2_drop),
+                      "dropped": a.v2_drop,
+                      "acc": short_accuracy(a.v2_accuracy), "commit": a.v2_commit,
+                      "jobs": a.v2_timing + a.v2_short_timing}
+    text = json.dumps(finite(data), separators=(",", ":"), allow_nan=False)
     a.out.write_text(text)
     print(f"wrote {a.out} ({a.out.stat().st_size / 1024:.0f} KB)")
     if a.hist:
-        a.hist[1].write_text(json.dumps(histograms(*a.hist[:1]), separators=(",", ":")))
+        a.hist[1].write_text(json.dumps(finite(histograms(*a.hist[:1])), separators=(",", ":"),
+                                        allow_nan=False))
         print(f"wrote {a.hist[1]} ({a.hist[1].stat().st_size / 1024:.0f} KB)")
     if a.html:
         tpl, out = a.html

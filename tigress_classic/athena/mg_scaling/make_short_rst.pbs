@@ -16,6 +16,7 @@
 # the integrals of all three against the source slab, the particles and div B.
 # Needs tigris_tools with --crop-x3 (branch crop-restart).
 #   qsub make_short_rst.pbs
+#   qsub -v ONLY=2pc make_short_rst.pbs    # only the 2 pc file, refined from the 4 pc one
 
 set -euo pipefail
 RSTDIR=/nobackup/ckim14/mg_scaling/rst
@@ -30,6 +31,17 @@ RR="/usr/bin/time -v $PY/refine-restart --block-size 32,32,32 --verify -v"
 date
 git -C "$HOME/tigris_tools" log -1 --format='tigris_tools %h %s'
 git -C "$HOME/tigris_tools" status --short
+if [[ ${ONLY:-} == 2pc ]]; then
+    [[ -e $(dst 2pc) ]] && { echo "ERROR: $(dst 2pc) exists"; exit 1; }
+    [[ -e $(dst 4pc) ]] || { echo "ERROR: no $(dst 4pc)"; exit 1; }
+    $RR --refine 2 "$(dst 4pc)" "$(dst 2pc)" > "$RSTDIR/refine-2pc-z$Z.log" 2>&1
+    date
+    tail -n 25 "$RSTDIR"/refine-2pc-z$Z.log | grep -E "==>|blocks=|Elapsed|Maximum resident|Exit status"
+    ls -l "$RSTDIR"
+    $PY/python "$HERE/verify_coarsen.py" --x3=-$Z,$Z "$(dst 4pc)" "$(dst 2pc)"
+    date
+    exit 0
+fi
 for res in 8pc 4pc 2pc; do
     [[ -e $(dst $res) ]] && { echo "ERROR: $(dst $res) exists"; exit 1; }
 done

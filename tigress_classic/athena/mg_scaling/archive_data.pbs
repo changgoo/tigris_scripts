@@ -1,0 +1,79 @@
+#!/bin/bash
+#PBS -N mg-archive
+#PBS -q normal
+#PBS -W group_list=s2800
+#PBS -l select=1:ncpus=256:model=tur_ath
+#PBS -l walltime=04:00:00
+#PBS -j oe
+#
+# Archive the mg_scaling data to Lou and free /nobackup/ckim14/mg_scaling (BASE):
+#   rst/   the derived checkpoints (coarsened, cropped, refined) and their logs, one file each
+#          -> lou:tigress_classic/mg_scaling/rst/. A checkpoint with a second hard link (the
+#          4 pc full-box file is the production TIGRESS.00029.rst) is only unlinked.
+#   runs/  one tar of every run directory and the timing/accuracy json (HDF5 rho/phi dumps,
+#          out.txt, loop-time files, particle csv) -> lou:tigress_classic/mg_scaling/runs.tar,
+#          plus logs/ (job logs of the campaign) and report/ (the published page and its data).
+# A file is removed only after its shiftc --wait ends in state "done". Of runs/ only the
+# HDF5 dumps are removed: the text and json stay, as report_data.py reads
+# runs/timing-*.json and runs/accuracy-*.json.
+#   qsub archive_data.pbs            # DRY=1 through -v: list only
+set -uo pipefail
+BASE=${BASE:-/nobackup/ckim14/mg_scaling}
+LOU=${LOU:-lou:tigress_classic/mg_scaling}
+DRY=${DRY:-0}
+LOG=$BASE/archive.log
+log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
+
+# copy <shiftc args>: shiftc --wait -d; true only if the transfer ended in state "done"
+copy() {
+    local out rc id state
+    out=$(shiftc --wait -d "$@" 2>&1)
+    rc=$?
+    id=$(echo "$out" | sed -n 's/.*Shift id is \([0-9]*\).*/\1/p' | head -1)
+    echo "$out" | grep -v -E '^\s*$' | tail -5 >> "$LOG"
+    state=$( [ -n "$id" ] && shiftc --status 2>/dev/null \
+             | awk -F'|' -v id="$id" '$1+0 == id {gsub(/ /, "", $2); print $2; exit}')
+    log "shiftc id ${id:-?} ($# args) exit $rc state ${state:-?}"
+    [[ $rc == 0 && $state == done ]]
+}
+
+cd "$BASE" || exit 1
+log "start: $BASE -> $LOU (DRY=$DRY)"
+
+# 1. restart files: single-link checkpoints and the logs of their making
+mapfile -t RST < <(find rst -maxdepth 1 -type f -links 1 \( -name '*.rst' -o -name '*.log' \) | sort)
+mapfile -t LINKED < <(find rst -maxdepth 1 -type f -name '*.rst' -links +1 | sort)
+log "rst: ${#RST[@]} files to archive ($(du -cb "${RST[@]}" | tail -1 | cut -f1) B), ${#LINKED[@]} linked: ${LINKED[*]}"
+if [[ $DRY == 1 ]]; then
+    printf '  %s\n' "${RST[@]}"
+elif (( ${#RST[@]} )); then
+    # shiftc -d creates parent directories only: the first file goes to an explicit path
+    ok=0 REST=("${RST[@]:1}")
+    if copy "$BASE/${RST[0]}" "$LOU/${RST[0]}"; then
+        if (( ${#REST[@]} == 0 )) || copy "${REST[@]/#/$BASE/}" "$LOU/rst/"; then ok=1; fi
+    fi
+    if (( ok )); then
+        rm -f "${RST[@]}" "${LINKED[@]}" && log "rst: removed ${#RST[@]} files, unlinked ${#LINKED[@]}"
+    else
+        log "rst: transfer not done, nothing removed"
+    fi
+fi
+
+# 2. runs: one tar of runs/ and logs/, then remove the dumps
+TAR=$BASE/runs.tar
+NDUMP=$(find runs -name '*.athdf' | wc -l)
+log "runs: $NDUMP HDF5 dumps, $(find runs -type f | wc -l) files"
+if [[ $DRY != 1 ]]; then
+    if tar -cf "$TAR" runs logs report 2>>"$LOG" && tar -tf "$TAR" > "$BASE/runs.tar.list"; then
+        log "runs: wrote $TAR ($(stat -c %s "$TAR") B, $(wc -l < "$BASE/runs.tar.list") entries)"
+        if copy "$TAR" "$LOU/runs.tar" && copy "$BASE/runs.tar.list" "$LOU/runs.tar.list"; then
+            find runs -name '*.athdf' -delete && rm -f "$TAR" && log "runs: removed $NDUMP dumps and the local tar"
+        else
+            log "runs: transfer not done, nothing removed (tar kept: $TAR)"
+        fi
+    else
+        log "runs: tar failed, nothing removed"
+    fi
+fi
+log "done"
+lfs quota -h -u "$USER" /nobackupp17 | sed -n 3p

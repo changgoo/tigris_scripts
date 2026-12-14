@@ -17,7 +17,7 @@
 #    8 pc 128x128x384   192 ranks   1 node
 #    4 pc 256x256x768  1536 ranks   8 nodes
 #    2 pc 512x512x1536 12288 ranks 64 nodes
-# Both executables come from one source tree (build.sh): tigris_crmhd-{blockfft,mg}-gcc-mgscale.
+# All executables come from one source tree (build.sh): tigris_crmhd-{blockfft,mg,fft}-gcc-mgscale.
 # Each run restarts the checkpoint for NCYC cycles with job/output_timing and
 # time/ncycle_out_timing=10; ../../../tigress_ncr/bench/parse_loop_time.py reduces the
 # timing file (first, partial window skipped: it holds the start-up and, for MG, the first
@@ -26,7 +26,9 @@
 #
 # Solvers: fft (BlockFFT, as in production), mg (native multigrid, MG_ITER V-cycles per solve)
 # and mgconv (the same multigrid converged to stall, threshold = 0: the accuracy reference
-# that separates the discretisation difference from the iteration error of mg).
+# that separates the discretisation difference from the iteration error of mg). afft: Athena's
+# own FFT solver (--grav=fft, FFTGravityDriver, grav_bc = disk as for BlockFFT), as a second
+# FFT reference.
 # Runs that fit side by side in the job's nodes run at the same time (see the loop below).
 #
 # Network: FI_CXI_RX_MATCH_MODE=hybrid for every run (default here; the 4 pc mg run of job
@@ -52,7 +54,7 @@
 #   start-up test, 16 pc only (1 node): qsub -l select=1:ncpus=256:mpiprocs=256:model=tur_ath \
 #       -l walltime=00:30:00 -v RES=16pc,NCYC=60 mg_scaling.pbs
 #   RES       : resolutions to run [16pc 8pc 4pc]
-#   SOLVERS   : any of fft mg mgconv, and the timing-only ablations mgnoex mgdir mgper
+#   SOLVERS   : any of fft mg mgconv afft, and the timing-only ablations mgnoex mgdir mgper
 #               mgplain (see run_one) [fft mg mgconv]
 #   NCYC      : cycles per run [100]
 #   REPEATS   : runs per (resolution, solver) [1]
@@ -67,6 +69,7 @@
 #   PPN       : MPI ranks per node [256]. Each resolution uses blocks/PPN nodes; ranks are
 #               spread evenly over the 16 CCDs (cpu_bind in env.sh). Runs that fit together
 #               in the job's nodes run at the same time, smallest first.
+#   ACC_PAIRS : ref:test pairs for analyze_accuracy.py, e.g. "fft:afft" [fft:mg fft:mgconv mgconv:mg]
 #   ACCURACY  : 1 = run analyze_accuracy.py at the end [1]; 0 for big jobs (accuracy_hist.pbs
 #               does it on one node afterwards)
 #
@@ -74,6 +77,7 @@
 #   qsub -l select=64:ncpus=256:mpiprocs=192:model=tur_ath \
 #        -v BOX=z1536,PPN=192,RES="8pc 4pc 2pc",ACCURACY=0 mg_scaling.pbs
 #   FI_CXI_RX_MATCH_MODE: libfabric CXI receive matching [hybrid]
+#   EXCLUDE   : nodes not to use, comma-separated short names (request extra nodes)
 #   EXE_TAG   : executable suffix, tigris_crmhd-<grav>-gcc-<EXE_TAG>.exe [mgscale]
 
 RES=${RES:-16pc 8pc 4pc}
@@ -109,7 +113,12 @@ type module > /dev/null 2>&1 || source /opt/cray/pe/modules/3.2.11.7/init/bash
 source "$PBSDIR/env.sh"
 load_toolchain "$CC" || exit 1
 export OMP_NUM_THREADS=1 FI_PROVIDER=cxi FI_CXI_RX_MATCH_MODE=${FI_CXI_RX_MATCH_MODE:-hybrid}
-mapfile -t NODES < <(sort -u "$PBS_NODEFILE")
+# EXCLUDE: nodes to leave unused (comma-separated short names, e.g. x1001c4s4b0n1); request
+# that many extra nodes. The BlockFFT runs of 2026-12-13 failed on x1001c0s4b0n1 and
+# x1001c4s4b0n1 (signal 11/9, xpmem_attach errors, corrupted first cycle) and nowhere else.
+mapfile -t NODES < <(sort -u "$PBS_NODEFILE" | grep -v -E "^(${EXCLUDE//,/|})\\." 2>/dev/null \
+    || sort -u "$PBS_NODEFILE")
+[ -n "${EXCLUDE:-}" ] && echo "EXCLUDE=$EXCLUDE: ${#NODES[@]} of $(sort -u "$PBS_NODEFILE" | wc -l) nodes used"
 echo "$(date) job $JOBID: ${#NODES[@]} nodes: ${NODES[*]}"
 echo "RES=$RES BOX=$BOX PPN=$PPN SOLVERS=$SOLVERS NCYC=$NCYC REPEATS=$REPEATS MG_ITER=$MG_ITER" \
      "MG_EXACT=$MG_EXACT" \
@@ -125,13 +134,20 @@ print(struct.unpack('i', b[p:p + 4])[0], struct.unpack('i', b[p + 136:p + 140])[
       repr(struct.unpack('d', b[p + 120:p + 128])[0]))" "$1"
 }
 
-rst_of() { echo "$RSTDIR/LGR4_crmhd-$1${BOX:+-$BOX}-mb32.t565.rst"; }
+# the t = 565 checkpoint, else the newest of another time (the full-box 4 pc one is the
+# production restart at t = 575 since the t = 565 file was removed; the header gives t)
+rst_of() {
+    local f="$RSTDIR/LGR4_crmhd-$1${BOX:+-$BOX}-mb32.t565.rst"
+    [ -f "$f" ] || f=$(ls -t "$RSTDIR/LGR4_crmhd-$1${BOX:+-$BOX}-mb32".t*.rst 2>/dev/null | head -1)
+    echo "${f:-$RSTDIR/LGR4_crmhd-$1${BOX:+-$BOX}-mb32.t565.rst}"
+}
 
 # run_one <res> <solver> <rep> <first node index> <nodes>
 run_one() {
     local res=$1 solver=$2 rep=$3 n0=$4 nn=$5
     local rst=$(rst_of "$res")
-    local grav=$([ "$solver" == fft ] && echo blockfft || echo mg)
+    local grav
+    case $solver in fft) grav=blockfft ;; afft) grav=fft ;; *) grav=mg ;; esac
     local exe=tigris_crmhd-$grav-$CC-$EXE_TAG.exe
     local name=$res${BOX:+-$BOX}-$solver-$JOBID.r$rep
     local rundir=$RUNBASE/$name
@@ -186,7 +202,7 @@ EOF
         mgper) x1bc=periodic ;;
         mgplain) x1bc=periodic; x3bc=zerofixed; faces=false ;;
     esac
-    if [ "$solver" != fft ]; then
+    if [[ $solver == mg* ]]; then
         cat >> athinput.add <<EOF
 <gravity>
 mgmode            = MGI
@@ -215,7 +231,7 @@ EOF
     $PY "$BENCHDIR/parse_loop_time.py" $PID.loop_time.txt \
         machine=athena res=$res${BOX:+-$BOX} solver=$solver nranks=$nb nodes=$nn job=$JOBID.r$rep rc=$rc \
         job_wall=$((T1 - T0)) \
-        opts="rx=$FI_CXI_RX_MATCH_MODE$([ "$solver" != fft ] && echo " $iter exact=$exact x1=$x1bc x3=$x3bc")" > summary.txt
+        opts="rx=$FI_CXI_RX_MATCH_MODE$([[ $solver == mg* ]] && echo " $iter exact=$exact x1=$x1bc x3=$x3bc")" > summary.txt
     cat summary.txt >> "$RESULTS"
     # athena can stop on a fatal error with exit code 0: no timing file means it failed
     local status=ok
@@ -252,6 +268,7 @@ APY=/home1/ckim14/myenv/bin/python
 export OMP_NUM_THREADS=16
 $APY "$HERE/analyze_timing.py" "$RUNBASE" "$JOBID" --out "$RUNBASE/timing-$JOBID.json"
 if [[ $ACCURACY == 1 && ( " $SOLVERS " == *" fft "* || " $SOLVERS " == *" mgconv "* ) ]]; then
-    $APY "$HERE/analyze_accuracy.py" "$RUNBASE" "$JOBID" --out "$RUNBASE/accuracy-$JOBID.json"
+    $APY "$HERE/analyze_accuracy.py" "$RUNBASE" "$JOBID" --out "$RUNBASE/accuracy-$JOBID.json" \
+        ${ACC_PAIRS:+--pairs $ACC_PAIRS}
 fi
 echo "$(date) done"

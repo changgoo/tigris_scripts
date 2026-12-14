@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MG vs FFT self-gravity weak scaling</title>
-<meta name="claude:search" content="A benchmark report that compares two self-gravity solvers, an FFT solver and a native multigrid solver, in a galactic-disk simulation at three resolutions on a supercomputer. Readers scan headline figures, weak-scaling line charts of gravity time and zone-cycles per second per rank, stacked step-time bars, a cost breakdown, accuracy tables, error profiles, cell-by-cell histograms of MG against FFT acceleration, and midplane maps of density, potential and the potential difference. It opens with a note to the solver developer on the suspected cause of the multigrid overhead. Styled like a transit-authority performance report with a deep green header.">
+<meta name="claude:search" content="A benchmark report comparing two self-gravity solvers, an FFT solver and a native multigrid solver, in a galactic-disk simulation weak-scaled to 12288 ranks on a supercomputer. It opens with the current results: gravity time per solve against rank count, throughput relative to the FFT solver, where the multigrid time goes and accuracy, then recommended settings and the open bottlenecks. A later part explains a resolved scaling problem with before-and-after charts, a cost model, ablations and stage timers, followed by accuracy maps, histograms and step breakdowns. Styled like a transit-authority performance report with a deep green header.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -13,7 +13,7 @@
 --surf:light-dark(#ffffff,#191919);--grid:light-dark(#e7e7e7,#303030);--axis:light-dark(#c2c2c2,#474747);
 --rule:light-dark(#d9e2de,#2a3531);--soft:light-dark(#f3f7f5,#151d1a);
 --hero:#00463c;--lime:#e6f5c8;--coral:#ff6f59;
---fft:light-dark(#257de0,#338ced);--mg:light-dark(#f47230,#e76624);--mgconv:light-dark(#00b894,#00a888);
+--fft:light-dark(#257de0,#338ced);--afft:light-dark(#0b2f63,#a9cdf7);--mg:light-dark(#f47230,#e76624);--mgconv:light-dark(#00b894,#00a888);
 --ti:light-dark(#8a9692,#5f6b67);--op:light-dark(#b5bfbb,#46504c);--ot:light-dark(#d5dcd9,#343c39);
 --r16:light-dark(#aab5b1,#5f6b67);--r8:light-dark(#6c7874,#98a5a0);--r4:light-dark(#14201d,#e9efec);--vc:color-mix(in srgb,var(--mg) 45%,var(--surf));
 --d0:light-dark(#eaf3fe,#101c2c);--d1:light-dark(#519ced,#257de0);--d2:light-dark(#0e3d7e,#e3f0fe);
@@ -25,31 +25,33 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
 pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font-size:14px}html{scroll-padding-top:72px}
 h1,h2{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:700;line-height:1.05;margin:0}
-h1{font-size:clamp(30px,4.6vw,50px);max-width:20ch}
-h2{font-size:clamp(24px,3vw,34px);margin-bottom:12px;max-width:28ch}
-h3{font-size:17px;margin:24px 0 8px}
+h1{font-size:clamp(30px,4.4vw,48px);max-width:22ch}
+h2{font-size:clamp(24px,3vw,34px);margin-bottom:12px;max-width:30ch}
+h3{font-size:17px;margin:26px 0 8px}
 .wrap{max-width:1240px;margin:0 auto;padding:0 clamp(16px,3vw,32px)}
 header{background:var(--hero);color:#fff;padding:40px 0 36px}
 header p.lede{color:var(--lime);max-width:70ch;font-size:17px;margin:14px 0 22px}
+header a{color:#fff}
 .hgrid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px;align-items:start}
 @media(max-width:900px){.hgrid{grid-template-columns:minmax(0,1fr)}}
 .figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;border-top:1px solid rgba(255,255,255,.25)}
 .figs div{padding:14px 12px 14px 0;border-bottom:1px solid rgba(255,255,255,.25)}
 .figs b{display:block;font:700 clamp(28px,3.4vw,40px)/1.05 "Inter Tight",Inter,sans-serif}
 .figs span{color:var(--lime);font-size:14px}
-.figs b.bad{color:var(--coral)}
 .panel{background:var(--surf);color:var(--ink);border-radius:10px;padding:16px 16px 10px}
 .panel h3{margin:0 0 2px;font-size:16px}.panel p{margin:0 0 6px;color:var(--ink2);font-size:14px}
 nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--rule)}
 nav .scroll{display:flex;gap:22px;padding:12px 0;white-space:nowrap}
-nav a{color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}
+nav a{color:var(--ink);text-decoration:none;font-weight:600;font-size:15px;flex:none}
 nav a:hover,nav a:focus-visible{color:var(--fft)}
 @media(max-width:900px){nav{position:static}}
-section{padding:44px 0 8px;border-bottom:1px solid var(--rule)}
+section{padding:44px 0 12px;border-bottom:1px solid var(--rule)}
 section>.wrap>p,.txt{max-width:72ch}
-.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 40px}
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
 @media(max-width:900px){.two,.three{grid-template-columns:minmax(0,1fr)}}
+.card{margin-bottom:28px}.card h3{margin-top:4px}
+.kicker{display:inline-block;font-size:13px;font-weight:600;color:var(--ink2);margin-bottom:4px}
 svg{display:block;width:100%;overflow:visible}
 svg text{font:12px Inter,system-ui,sans-serif;fill:var(--ink2)}
 svg text.lab{fill:var(--ink);font-weight:600}
@@ -58,11 +60,18 @@ svg text.lab{fill:var(--ink);font-weight:600}
 .legend i.ln{height:3px;border-radius:2px;vertical-align:3px;width:16px}
 .bars{display:grid;gap:8px;margin:6px 0 4px}
 .brow{display:grid;grid-template-columns:8.5em minmax(0,1fr) 4.2em;gap:10px;align-items:center;font-size:14px}
+.brow.w{grid-template-columns:minmax(0,10.5em) minmax(0,1fr) 5.6em}
 .brow .nm{color:var(--ink2)}.brow .v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
 .track{display:flex;gap:2px;height:22px}
 .track span{height:100%;border-radius:0}
 .track span:first-child{border-radius:4px 0 0 4px}.track span:last-child{border-radius:0 4px 4px 0}
 .track span:only-child{border-radius:4px}
+.dvs{display:grid;gap:3px}
+.dv{position:relative;height:11px}
+.dv span{position:absolute;top:0;height:100%;border-radius:3px}
+.dv span.z{width:2px;top:-3px;height:17px;margin-left:-1px;border-radius:0;background:var(--ink2)}
+.dvax div{position:relative;height:16px;font-size:12px;color:var(--ink2)}
+.dvax div span{position:absolute;transform:translateX(-50%)}
 .grp{font-weight:600;font-size:14px;margin:14px 0 2px}
 table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
 th,td{padding:7px 10px;border-bottom:1px solid var(--rule);text-align:right}
@@ -70,12 +79,13 @@ th{color:var(--ink2);font-weight:600;font-size:13px}
 th:first-child,td:first-child{text-align:left}
 tr.hl td{font-weight:600}
 .note{font-size:14px;color:var(--ink2);max-width:72ch}
-.alex{background:var(--soft);border-bottom:1px solid var(--rule);padding:26px 0 22px}
-.alex .box{border-left:4px solid var(--coral);padding:2px 0 2px 18px;max-width:86ch}
-.alex h2{font-size:clamp(22px,2.6vw,30px);margin-bottom:10px}
-.alex ol{padding-left:1.3em;margin:8px 0}.alex li{margin:6px 0}
-.alex .lead{font-weight:600}
-.callout{border-left:3px solid var(--coral);padding:4px 0 4px 14px;margin:18px 0;max-width:72ch}
+.callout{border-left:3px solid var(--coral);padding:4px 0 4px 14px;margin:18px 0;max-width:80ch}
+ol.items{padding-left:1.3em;margin:8px 0;max-width:80ch}ol.items li{margin:10px 0}
+.steps{counter-reset:st}
+.steps h3{counter-increment:st}.steps h3::before{content:counter(st) ". ";color:var(--mg)}
+pre{background:var(--soft);border:1px solid var(--rule);border-radius:8px;padding:12px 14px;font-size:14px;line-height:1.45;margin:6px 0 10px}
+.copy{font:600 14px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);cursor:pointer}
+.copy:focus-visible,button:focus-visible{outline:2px solid var(--fft);outline-offset:2px}
 .hm{width:100%;aspect-ratio:1;image-rendering:pixelated;border-radius:4px;display:block}
 .cbar{height:10px;border-radius:3px;background:linear-gradient(90deg,var(--neg),var(--mid),var(--pos));margin:8px 0 2px}
 .cbl{display:flex;justify-content:space-between;font-size:13px;color:var(--ink2)}
@@ -92,108 +102,209 @@ footer{padding:28px 0 48px;color:var(--ink2);font-size:14px}
 <body>
 <header><div class="wrap hgrid">
 <div>
-<h1>Native multigrid gravity costs 3.8× the FFT solve at 6144 ranks</h1>
-<p class="lede">TIGRESS LGR4 CRMHD restart at t = 565, weak-scaled from 96 to 6144 ranks (32³ cells per rank) on NASA Athena. MG agrees with BlockFFT to a few percent in the mass-weighted gravitational acceleration, but each MG solve carries a fixed overhead that grows with the rank count, to 0.2 s per solve at 6144 ranks, so at 4 pc the full step takes twice as long. Ablations put all of that overhead in the root-grid FFT that computes the x3 face values; without it the multigrid solve takes 11 ms, a fifth of BlockFFT's.</p>
+<h1>Multigrid gravity now keeps pace with BlockFFT to 12288 ranks and agrees with it to 1–5% in g</h1>
+<p class="lede">TIGRESS LGR4 CRMHD restarts, weak-scaled at 32³ cells per rank on NASA Athena Turin nodes, in the full box (16, 8 and 4 pc; 96 to 6144 ranks) and a quarter-height box (8, 4 and 2 pc; 192 to 12288 ranks). With Alex’s commit 75ad25926, merged into <code>cr_prod-native-mg</code> as f32033e8b, the MG step runs at 101–104% of BlockFFT’s throughput in the full box and 101%, 89% and 123% in the short box. MG differs from BlockFFT by 1–5% in g, the difference halves with each resolution step, and 2 V-cycles per solve match the converged solution to about 10⁻⁵. Most of what remains of the MG cost is the x3-face solve, where the ranks wait for the two face ranks’ inverse FFT.</p>
 <div class="figs">
-<div><b>0.110 s</b><span>FFT gravity per cycle, 4 pc</span></div>
-<div><b class="bad">0.417 s</b><span>MG gravity per cycle, 4 pc</span></div>
-<div><b>51.7k</b><span>MG zone-cycles/s/rank at 4 pc, against 100.7k with FFT</span></div>
-<div><b>2.3%</b><span>mass-weighted |Δg| / |g|, MG vs FFT, 4 pc</span></div>
+<div><b>40 ms</b><span>MG solve at 6144 ranks (full box, 4 pc); BlockFFT 54 ms</span></div>
+<div><b>104%</b><span>MG step throughput relative to BlockFFT at 6144 ranks: 105.8k against 101.5k zone-cycles/s/rank</span></div>
+<div><b>113 ms</b><span>MG solve at 12288 ranks (short box, 2 pc); BlockFFT 158 ms</span></div>
+<div><b>1.2–4.8%</b><span>mass-weighted |Δg| / |g|, MG against BlockFFT, from 16 to 2 pc</span></div>
 </div>
 </div>
 <div class="panel">
-<h3>Self-gravity time per cycle</h3>
-<p>Mean over ranks, s per cycle, 2 solves per cycle; 32³ cells per rank</p>
-<svg id="cWeak" height="330" role="img" aria-label="Self-gravity seconds per cycle against MPI ranks for FFT, MG and converged MG"></svg>
+<h3>Gravity time per solve, current code</h3>
+<p>Mean over ranks, ms per solve (2 solves per cycle), log scales. MG with 2 V-cycles.</p>
+<div class="legend" id="lgHero"></div>
+<svg id="cHero" height="330" role="img" aria-label="Milliseconds per gravity solve against MPI ranks for BlockFFT and MG in the full and the short box, log scales"></svg>
 </div>
 </div></header>
 
-<section class="alex" id="for-alex" aria-labelledby="alexH"><div class="wrap"><div class="box">
-<h2 id="alexH">For Alex: the MG overhead looks like the y-pencil layout of the x3-face FFT</h2>
-<p class="lead">With <code>mg_fft_faces=true</code> the faces cost 3, 16 and 197 ms per solve at 96, 768 and 6144 ranks; with φ = 0 faces the same MG solve takes 3.8, 8.2 and 11 ms (BlockFFT: 6.3, 17, 55 ms). The exact coarsest solve and the shear-periodic seam cost nothing measurable.</p>
-<ol>
-<li><b>Suspected cause.</b> In <code>src/gravity/root_fft_gravity.cpp</code>, <code>RootBrickFFT::Pencil()</code> keeps z whole in the y pencils so the z recurrences of <code>BoundaryLayers()</code> stay on one rank, and so splits them over x only (<code>p &le; 1</code> for axis 1). At most n<sub>x</sub> ranks hold data: 256 of 6144 at 4 pc, each with a whole y–z plane (0.8 M complex values).</li>
-<li><b>Why it grows.</b> The x → y pencil remap (<code>fremap_[1]</code>, <code>collective = 0</code>) is point-to-point, so every x-pencil rank sends to every active y-pencil rank: n<sub>ranks</sub> × n<sub>x</sub> ≈ 6 k, 98 k and 1.6 M messages per solve. That is 16× per weak-scaling step; the face cost grew ×5.7 and then ×12.</li>
-<li><b>Possible fixes.</b> Split the y pencils in z as well and chain the up/down recurrences across the z segments (they are linear: each segment hands on its partial sum damped by e<sup>−k L</sup>); or add the third transpose to z pencils split over (k<sub>x</sub>, k<sub>y</sub>), as BlockFFT does; and try the collective (<code>MPI_Alltoallv</code>) remap.</li>
-<li><b>To confirm.</b> This is inferred from the ablations and the code, not from per-stage timers. Timers around <code>GatherRootDensity</code>, the shear <code>RollUnroll</code>, the two remaps in <code>BoundaryLayers</code>, <code>CollectLayers</code> and <code>DistributeFaces</code> would show where the 197 ms go. The 2 pc short-box runs (12288 ranks, 512 active rows, about 6 M messages per solve) are queued and will test the prediction.</li>
-</ol>
-<p class="note">Details and the measurements: <a href="#ablate">Ablations</a> and <a href="#cost">MG cost model</a>.</p>
-</div></div></section>
-
 <nav><div class="wrap scroll">
-<a href="#for-alex">For Alex</a><a href="#tput">Throughput</a><a href="#step">Step time</a><a href="#cost">MG cost model</a><a href="#ablate">Ablations</a><a href="#accuracy">Accuracy</a><a href="#drift">Divergence</a><a href="#setup">Setup</a>
+<a href="#core">Results</a><a href="#practice">Best practice</a><a href="#open">Open issues</a><a href="#resolved">Resolved: x3-face FFT</a><a href="#accuracy">Accuracy</a><a href="#anatomy">Step anatomy</a><a href="#setup">Setup and caveats</a>
 </div></nav>
 
-<section id="tput"><div class="wrap">
-<h2>At 6144 ranks MG halves the throughput: 51.7k against 100.7k zone-cycles/s/rank</h2>
+<section id="core"><div class="wrap">
+<h2>MG ties or beats BlockFFT in five of six configurations; it trails only in the short box at 1536 ranks</h2>
+<p>All numbers on this page are from the current code (jobs 286790, 286791 and 286795) unless a section says otherwise. Without gravity the step weak-scales flat (148k → 153k zone-cycles/s/rank from 768 to 6144 ranks in the full box, 200k → 193k from 192 to 12288 in the short box), so the gravity solve alone sets the differences below. Athena’s own FFT solver (<code>--grav=fft</code>, “AthenaFFT”), tested at 6144 ranks in the full box (job 287332), takes the same time as BlockFFT on the same nodes (53.1 against 53.1 ms per solve) and gives the same g to the precision of the single-precision output (10⁻⁸ mass-weighted).</p>
+<h3>Throughput: zone-cycles per second per rank</h3>
+<p class="note">32³ cells divided by the wall-clock time per cycle of the slowest rank (mean of the repeats where there are two). Dashed grey: the BlockFFT runs with the gravity phase taken out of the step. Hover a point for the time per cycle. <span id="tpEff"></span></p>
+<div class="legend" id="lgTp"></div>
 <div class="two">
-<div class="txt">
-<p>Zone-cycles per second per rank = 32³ cells / wall-clock time per cycle (slowest rank). Without gravity the code weak-scales perfectly from 768 to 6144 ranks (148k to 152k), so every loss on that step is the gravity solve. With BlockFFT the step keeps 78% of its 768-rank throughput at 6144 ranks; with MG it keeps 43%.</p>
-<p>At 96 ranks (16 pc) the two solvers are within 1.3% of each other. Those runs use 96 of a node's 256 cores and so have more memory bandwidth per rank, which is why every 16 pc number sits well above the full-node 8 and 4 pc points; efficiency is therefore quoted from 768 ranks.</p>
+<div><p class="note"><b style="color:var(--ink)">Full box</b>, 256 ranks per node; vertical dashed line: one node filled.</p>
+<svg id="cTpFull" height="320" role="img" aria-label="Zone-cycles per second per rank against MPI ranks in the full box for each solver and without gravity"></svg></div>
+<div><p class="note"><b style="color:var(--ink)">Short box</b>, 192 ranks per node.</p>
+<svg id="cTpShort" height="320" role="img" aria-label="Zone-cycles per second per rank against MPI ranks in the short box for each solver and without gravity"></svg></div>
+</div>
+<div class="two" style="margin-top:20px">
+<div>
+<div class="card">
+<span class="kicker">Speed</span>
+<h3>Step throughput relative to BlockFFT</h3>
+<p class="note">Zone-cycles per second per rank of the whole step (slowest rank), as a percentage of the BlockFFT run at the same resolution. Right of the line is faster than BlockFFT.</p>
+<div class="legend" id="lgRel2"></div>
+<div id="cRel2"></div>
+</div>
+<div class="card">
+<span class="kicker">Accuracy</span>
+<h3>Mass-weighted |Δg| / |g|, MG against BlockFFT</h3>
+<p class="note">After the first cycle from the same checkpoint (same density in both runs), MG with 2 V-cycles. MG with 2 V-cycles and converged MG differ by 10⁻⁶ to 10⁻⁵ in g at every resolution, so the gap is the discretisation, not convergence.</p>
+<div id="cAcc2"></div>
+<p class="note">Full box at 4 pc: t = 575 state (2.3% at t = 565 in the first campaign). Details in <a href="#accuracy">Accuracy</a>.</p>
+<p class="note" id="afftAcc"></p>
+</div>
 </div>
 <div>
-<svg id="cTput" height="340" role="img" aria-label="Zone-cycles per second per rank against MPI ranks for FFT, MG, converged MG and the step without gravity"></svg>
-<p class="note">Dashed grey line: the BlockFFT runs with the gravity phase taken out of the step. Vertical dashed line: one node filled (256 ranks); runs to its left share a partly filled node.</p>
+<div class="card">
+<span class="kicker">Cost</span>
+<h3>Where an MG solve’s time goes</h3>
+<p class="note">ms per solve, mean over ranks, from the stage timers in <code>RootFFTGravityDriver</code>. The two bars of a group share one scale; the groups do not.</p>
+<div class="legend" id="lgComp2"></div>
+<div id="cComp2"></div>
+</div>
+<div class="card">
+<span class="kicker">Reading the cost bars</span>
+<h3>The faces are 78–90% of an MG solve from 1536 ranks</h3>
+<p class="txt">The multigrid itself (V-cycles, smoothing, restriction and the exact coarsest solve) costs 4.6, 7.1 and 11 ms per solve in the short box at 192, 1536 and 12288 ranks, and one V-cycle about 3 ms at 6144 ranks. The x3-face solve, which supplies the vertical boundary values from a root-grid FFT, costs 6.1, 24.7 and 102 ms. Its largest stage is <code>DistributeFaces()</code> (51% at 1536 ranks, 65% at 12288), and most of that time is spent waiting for the inverse FFT on the two face ranks (see <a href="#open">Open issues</a>).</p>
+<p class="txt">BlockFFT is the faster solver only where its own solve is still cheap: in the short box at 1536 ranks it takes 18.9 ms, less than MG’s face solve alone (24.7 of MG’s 31.8 ms). At 6144 and 12288 ranks the BlockFFT solve grows faster (54 and 158 ms) than the MG solve (40 and 113 ms).</p>
 </div>
 </div>
-<div class="scroll"><table id="tTput"></table></div>
-<h3>Throughput of each physics component</h3>
+</div>
+<h3>All current numbers</h3>
+<div class="scroll"><table id="tCore"></table></div>
+<p class="note">Full box: mean of two repeats, except 16 pc MG converged and 8 pc BlockFFT (one each; see <a href="#setup">Setup and caveats</a>). Short box: one run per configuration. Also: the short-box 2 pc BlockFFT numbers (timing and the throughput ratio) come from the first campaign’s run on 12 Dec (job 286546), because all three 12288-rank BlockFFT runs of the rerun on 13 Dec crashed with system-side errors; the BlockFFT code is the same in both, and two disturbed repeats are left out of the full-box means.</p>
+</div></section>
+
+<section id="practice"><div class="wrap">
+<h2>Best practice: MG with 2 V-cycles and FFT faces, on f32033e8b or later</h2>
 <div class="two">
-<div class="txt">
-<p>The same metric for each part of the step on its own: 32³ cells divided by that part's time per cycle. MHD, cosmic rays and passive scalars are the time-integrator tasks grouped by name (MHD includes the hydro, field, EMF and primitive-variable tasks); the operator split is the cooling and source-term task list. These do not depend on the gravity solver, so each point is the mean of the BlockFFT, MG and MG-converged runs.</p>
-<p>All four hold their throughput from 768 to 6144 ranks (97–104%). The drop from 96 to 768 ranks is the partly filled node at 16 pc: with 96 of 256 cores busy, the memory-bound MHD and CR kernels run 2.2–2.4× faster per rank.</p>
+<div>
+<h3>Gravity block</h3>
+<p class="note">The MG settings of every run here (<code>--grav=mg</code> build of <code>cr_prod-native-mg</code> at f32033e8b, which contains 75ad25926).</p>
+<button type="button" class="copy" id="copyMG">Copy</button>
+<pre id="preMG"><code>&lt;gravity&gt;
+mgmode            = MGI
+niteration        = 2
+mg_exact_coarsest = true
+mg_fft_faces      = true
+ix1_bc            = shear_periodic
+ox1_bc            = shear_periodic
+ix2_bc            = periodic
+ox2_bc            = periodic
+ix3_bc            = user
+ox3_bc            = user</code></pre>
+<p class="note">Environment for Cray MPICH on Athena: <code>FI_CXI_RX_MATCH_MODE=hybrid</code>. Benchmark-only settings, for both solvers: <code>gravity/output_gasonly_potential=false</code> (no extra solve before outputs) and <code>gravity/solve_grav_hyperbolic_dt=false</code>; the production checkpoint has both true.</p>
 </div>
 <div>
-<svg id="cComp" height="340" role="img" aria-label="Zone-cycles per second per rank of MHD, cosmic rays, passive scalars and operator split against MPI ranks, log scale"></svg>
-<p class="note">Log scale. Vertical dashed line: one node filled (256 ranks). Hover a point for the time per cycle.</p>
+<h3>Rules of thumb</h3>
+<ol class="items">
+<li><b>Two V-cycles per solve are enough.</b> Converged MG (9.6 to 11 V-cycles per solve) changes g by 10⁻⁶ to 10⁻⁵ of its rms but costs 1.3 to 2.8× the MG gravity time, 10 to 18% of the step throughput.</li>
+<li><b>Full box, production sizes: use MG.</b> It is 2%, 1% and 4% faster per step than BlockFFT at 96, 768 and 6144 ranks; differences under 2% are ties.</li>
+<li><b>AthenaFFT is a drop-in alternative to BlockFFT.</b> <code>--grav=fft</code> with the same <code>grav_bc = disk</code> input matches BlockFFT in time (53.1 ms per solve at 6144 ranks, step throughput 102.1k against 102.3k zone-cycles/s/rank in the same job) and in g (5.6×10⁻⁷ rms, 1.3×10⁻⁸ mass-weighted). It needs one meshblock per rank; only tested at 6144 ranks.</li>
+<li><b>Beyond 6144 ranks MG scales better.</b> In the short box at 12288 ranks it is 23% faster; at 1536 ranks BlockFFT is 11% faster, because MG’s face solve alone (24.7 ms) takes longer than the whole BlockFFT solve (18.9 ms) there.</li>
+<li><b>Set <code>FI_CXI_RX_MATCH_MODE=hybrid</code>.</b> MG at 6144 ranks fails without it (libfabric asks for hybrid or software receive matching); BlockFFT timings do not change with it.</li>
+<li><b>Expect 1–5% differences in g from BlockFFT.</b> They come from the different operators (Cartesian 7-point stencil with a shear-periodic seam and root-FFT x3 faces, against BlockFFT’s shearing-coordinate Laplacian with the disk vertical boundary), sit in the densest gas at the midplane and halve with each resolution step. Over 92 cycles the only visible effect was two extra sinks at 8 pc.</li>
+<li><b>Benchmark on full nodes.</b> At 96 ranks (16 pc) a run uses 96 of 256 cores and runs the memory-bound kernels about 2.3× faster per rank, so compare scaling from 768 ranks (or use 192 ranks per node throughout, as the short box does).</li>
+</ol>
 </div>
 </div>
-<div class="scroll"><table id="tComp"></table></div>
-<p class="note">Zone-cycles/s/rank, with ms per cycle in brackets. Task-list overhead is the time-integrator phase minus the sum of its tasks (polling and waiting between tasks). Last column: throughput at 6144 ranks relative to 768.</p>
 </div></section>
 
-<section id="step"><div class="wrap">
-<h2>Hydro and CR work is identical; gravity alone decides the step</h2>
-<p>Each bar is the per-rank mean time per cycle, split into the loop phases Athena++ times. The time-integrator task list (hydro, CR and scalar fluxes) and the operator-split list (cooling) differ by about 1% or less between solvers at every resolution, so the whole difference is the gravity solve. At 16 pc the job uses 96 of a node's 256 cores, so its per-rank times are flattered by the idle memory bandwidth; 8 and 4 pc fill their nodes.</p>
-<div class="legend" id="lgStep"></div>
-<div id="cStep"></div>
-<p class="note">Two repeats per configuration (job 285694); the repeats differ by at most 0.009 s per cycle. Windows of 10 cycles, excluding the first and those with HDF5 output.</p>
-</div></section>
-
-<section id="cost"><div class="wrap">
-<h2>MG time is a fixed per-solve overhead, not V-cycles</h2>
+<section id="open"><div class="wrap">
+<h2>Still open: the ranks wait for two face ranks’ inverse FFT</h2>
 <div class="two">
 <div class="txt">
-<p>The production setting (<code>niteration=2</code>) does exactly 2 V-cycles per solve after the first. The converged run (<code>threshold=0</code>) does 9.5 to 10.2 on average. Their difference gives the cost of one V-cycle, and the rest of the MG solve is fixed: it does not depend on how many V-cycles run.</p>
-<p>A V-cycle costs 1.2, 2.3 and 3.1 ms at 96, 768 and 6144 ranks, which is a reasonable weak scaling for a multigrid hierarchy. The fixed part grows from 4.5 ms to 19.5 ms to 202 ms. From 768 to 6144 ranks it rises 10×, faster than the 8× rank count, and at 4 pc it alone is 3.7× the whole FFT solve.</p>
-<p>Turning on convergence therefore costs little (11% more gravity time at 4 pc) and changes the answer by 10⁻⁵ of g (see Accuracy). The thing to fix is the fixed part, and the ablations below show it is the root-grid FFT that supplies the x3 faces.</p>
+<p>Stage timers in the current code, short box at 192 ranks per node (ms per solve, mean over ranks unless noted):</p>
+<ol class="items">
+<li><b>Distribute faces: 1.0, 12.5 and 66 ms</b> at 192, 1536 and 12288 ranks (14.3 ms at 6144 ranks in the full box); at 12288 ranks it is two thirds of the face solve. Its mean tracks the slowest rank’s inverse FFT (0.7, 10.5 and 59 ms): ranks 0 and n<sub>ranks</sub> − 1 each do the inverse 2D FFT of their face’s three layers (128², 256² and 512²) alone, and every other rank waits for them in the distribution. Spreading that inverse transform over the ranks of the face’s z-group, as the forward one now is, would remove most of this stage.</li>
+<li><b>Face buffers on every rank.</b> After <code>CollectLayers()</code>, <code>SlabFaces()</code> allocates and zero-fills <code>lv</code> (3 × n<sub>x</sub> n<sub>y</sub>) and <code>a</code> (n<sub>x</sub> × n<sub>y</sub>), 8 MB at 2 pc, on every rank, although only the two face ranks use them; that is most likely the 3.0 ms mean of the inverse-FFT stage at 12288 ranks (0.4 ms at 1536).</li>
+<li><b>z sums: 0.4, 2.5 and 9.9 ms.</b> The recurrence of the disk Green’s function along z grows with n<sub>z</sub> per pencil (384, 768 and 1536); the second largest stage at 2 pc.</li>
+<li><b>Everything else in the face solve</b> (gathering the root density, shear roll/unroll, the remaps, the 1D FFTs and the z reduce) takes about 10 ms at 12288 ranks, mean over ranks; the gather and shear stages reach 5–10 ms on the slowest rank.</li>
+<li><b>The multigrid itself</b> is 4.6, 7.1 and 11 ms per solve, below BlockFFT at every size.</li>
+</ol>
+<p class="callout">Operational: the three BlockFFT runs at 12288 ranks on 13 Dec (jobs 286791, 286796 and 286798) all crashed with system-side errors (xpmem_attach failures, ranks killed by signals 9, 11 and 7) on different node sets, while the MG runs of job 286791 completed on the same allocation size. The 2 pc BlockFFT timing on this page is therefore the 12 Dec run (job 286546, one run, same BlockFFT code: the merge changes only the multigrid face solver, and the two executables differ only in their build id); its accuracy reference is the first-cycle dump that job 286798 wrote before it crashed. Not followed up.</p>
 </div>
+<div>
+<h3>Short box: what an MG solve is made of</h3>
+<p class="note">ms per solve, log scale. Dashed: the whole BlockFFT solve.</p>
+<svg id="cOpen" height="340" role="img" aria-label="Milliseconds per solve of the MG solve, BlockFFT solve, face distribution, face-rank inverse FFT, z sums and multigrid alone against MPI ranks in the short box, log scale"></svg>
+</div>
+</div>
+<h3>Face-solve stages, all configurations</h3>
+<p class="note">ms per solve: mean over ranks / slowest rank, MG with 2 V-cycles; the first solve after the restart is not counted. Converged MG gives the same stage times within 10%. Timer patch: <code>root_fft_timers-75ad259.patch</code> (<code>MPI_Wtime</code> only, no barriers, so a stage includes the time a rank waits for its messages).</p>
+<div class="scroll"><table id="tOpen"></table></div>
+</div></section>
+
+<section id="resolved"><div class="wrap">
+<h2>Resolved in 75ad25926: the x3-face FFT halved the MG step at 6144 ranks</h2>
+<p>In the first campaign (11–13 Dec, MG solver 5da21d61a) MG ran at 51.7k zone-cycles/s/rank at 6144 ranks, half of BlockFFT’s 100.7k, and at 22k against 67k at 12288 ranks in the short box. The steps below are how the cause was found and what the fix changed. Same checkpoints, nodes and options before and after, except that the full-box 4 pc pair now restarts from t = 575 (the t = 565 checkpoint was removed); at a fixed V-cycle count the gravity cost does not depend on the state.</p>
+<div class="steps">
+<h3>Symptom: an MG cost that grew faster than the rank count</h3>
+<div class="two">
+<div><p class="note">Full box, ms per solve, mean over ranks, log scale. Dashed: MG before.</p>
+<div class="legend" id="lgV2"></div>
+<svg id="cV2full" height="300" role="img" aria-label="Milliseconds per gravity solve against MPI ranks in the full box: BlockFFT, MG before and MG after the x3-face change, log scale"></svg></div>
+<div><p class="note">Short box at 192 ranks per node, as on the left.</p>
+<div class="legend" id="lgV2s"></div>
+<svg id="cV2short" height="300" role="img" aria-label="Milliseconds per gravity solve against MPI ranks in the short box: BlockFFT, MG before and MG after the x3-face change, log scale"></svg></div>
+</div>
+<div class="scroll"><table id="tV2"></table></div>
+<p class="note">Zone-cycles per second per rank (slowest rank’s step) and gravity in ms per solve (mean over ranks). Before: jobs 285694, 286120 and 286546; after: 286790, 286791 and 286795.</p>
+
+<h3>Not the V-cycles: a fixed cost per solve</h3>
+<div class="two">
+<div class="txt" id="costText"></div>
 <div>
 <div class="legend" id="lgCost"></div>
 <div id="cCost"></div>
-<p class="note">Per solve. MG split = fixed + 2 × (one V-cycle), with one V-cycle = (t<sub>mgconv</sub> − t<sub>mg</sub>) / (2 × (N̄<sub>conv</sub> − 2)) per solve.</p>
+<p class="note">MG split = fixed + 2 × (one V-cycle), with one V-cycle = (t<sub>mgconv</sub> − t<sub>mg</sub>) / (N̄<sub>conv</sub> − 2) per solve, from the converged runs (N̄<sub>conv</sub> V-cycles per solve).</p>
 </div>
 </div>
-</div></section>
 
-<section id="ablate"><div class="wrap">
-<h2 id="abH">The overhead is the root-grid FFT for the x3 faces</h2>
-<div id="abText" class="txt">
-<p>Job 285697 reran MG at all three resolutions with one piece of the setup changed at a time. Exact coarsest solve off (<code>mg_exact_coarsest=false</code>) and a plain periodic x1 seam instead of shear-periodic change nothing that matters: 209 and 199 ms per solve at 4 pc against 208. Replacing the root-grid FFT x3 faces (<code>mg_fft_faces=true</code>, <code>ix3_bc=user</code>) with φ = 0 on the x3 faces drops the solve to 11 ms, a fifth of BlockFFT's 55 ms. The faces cost 3, 16 and 197 ms per solve at 96, 768 and 6144 ranks: they are the whole fixed part of the cost model above.</p>
-<p>Why the faces scale badly: <code>RootBrickFFT</code> transforms the root-grid density in x and then in y, and keeps z whole in its y pencils so that the z sums of the disk Green's function stay on one rank. Those pencils are split along x only (<code>Pencil()</code>: <code>p &le; 1</code> for axis 1), so at most n<sub>x</sub> ranks hold data: 64, 128 and 256 of the 96, 768 and 6144 ranks, each with a whole y–z plane. The x-pencil → y-pencil remap is point-to-point (<code>collective = 0</code>), so every x-pencil rank sends to every active y-pencil rank: about 6 k, 98 k and 1.6 M messages per solve, 16× more at each weak-scaling step, which matches the growth of the face cost (×5.7, then ×12). Splitting the y pencils in z too and joining the z recurrences across ranks (they are linear: each segment passes its sum on, damped by e<sup>−k L</sup>), or a third transpose to z pencils split over (k<sub>x</sub>, k<sub>y</sub>) as BlockFFT does, would spread the work and messages over all ranks.</p>
+<h3>Not the coarsest solve or the seam: ablations put it in the x3 faces</h3>
+<div class="txt">
+<p>Job 285697 reran the first-campaign MG at all three resolutions with one piece of the setup changed at a time. Exact coarsest solve off (<code>mg_exact_coarsest=false</code>) and a plain periodic x1 seam instead of shear-periodic changed nothing that matters: 209 and 199 ms per solve at 4 pc against 208. Replacing the root-grid FFT x3 faces (<code>mg_fft_faces=true</code>, <code>ix3_bc=user</code>) with φ = 0 on the x3 faces dropped the solve to 11 ms, a fifth of BlockFFT’s 55 ms. The faces cost 3, 16 and 197 ms per solve at 96, 768 and 6144 ranks: the whole fixed part above.</p>
 <p class="note">mgdir and mgplain solve a different problem (φ = 0 on the x3 faces) from a warm start computed with the right faces, so their 2 V-cycles do not converge (rms defect ~10<sup>−2</sup>): they time the multigrid alone, not a usable answer. mgnoex and mgper converge like mg (defect ~10<sup>−8</sup>).</p>
 </div>
 <div class="legend" id="lgAb"></div>
 <div id="cAb"></div>
 <div class="scroll"><table id="tAb"></table></div>
+
+<h3>Two stages: the x → y pencil remap and the one-to-all face send</h3>
+<div class="two">
+<div class="txt">
+<p>Per-stage timers in <code>RootFFTGravityDriver</code>, short box at 192, 1536 and 12288 ranks, put the first-campaign overhead in two places. At 12288 ranks the faces took 630 ms per solve, against 158 ms for the whole BlockFFT solve and about 15 ms for the two V-cycles.</p>
+<p><b>Remap x → y pencils: 2.7, 8.5 and 307 ms per solve.</b> <code>RootBrickFFT::Pencil()</code> kept z whole in the y pencils so the z recurrences stayed on one rank, and so split them over x only (<code>p &le; 1</code> for axis 1): at most n<sub>x</sub> ranks held data (128, 256 and 512). The remap (<code>fremap_[1]</code>, <code>collective = 0</code>) is point-to-point, so every x-pencil rank sent to every active y-pencil rank: n<sub>ranks</sub> × n<sub>x</sub> ≈ 25 k, 0.39 M and 6.3 M messages per solve, 16× more at each weak-scaling step.</p>
+<p><b>Distribute faces: 2.4, 24 and 290 ms per solve.</b> <code>frank_[0] = 0</code> and <code>frank_[1] = nranks − 1</code> each posted one <code>MPI_Isend</code> to every other rank in every solve (the coarse-node face values every rank needs, then the table patch under the rank’s face blocks), while all other ranks waited in <code>MPI_Waitall</code>: 13, 16 and 24 µs per destination rank, linear in the rank count.</p>
+</div>
+<div>
+<p class="note">Short box, 2 pc, 12288 ranks: ms per solve, mean over ranks, before and after.</p>
+<div class="legend" id="lgBA"></div>
+<div id="cBA"></div>
+</div>
+</div>
+
+<h3>The fix and its effect</h3>
+<div class="txt">
+<p>75ad25926 (“Spread the x3-face root FFT over all ranks”) splits the y pencils over all ranks of each z-group and reduces the z sums with one <code>MPI_Reduce</code> per face over each column of z-groups (a new “z reduce” stage of 1.2 to 2.0 ms). <code>DistributeFaces()</code> now broadcasts the coarse-node values and sends table patches only to the ranks that own face blocks; <code>GatherRootDensity()</code> caches its receive counts. The x → y remap fell from 307 to 1.9 ms at 12288 ranks, the distribution from 290 to 66 ms, and the whole face solve from 630 to 102 ms. The solution is unchanged: g agrees with the first campaign’s to all printed digits wherever the comparison uses the same pair of states.</p>
+</div>
+<div class="scroll"><table id="tBA"></table></div>
+<p class="note">Short box, ms per solve, mean over ranks, before → after.</p>
+</div>
 </div></section>
 
 <section id="accuracy"><div class="wrap">
-<h2>MG matches FFT to 2–5% in g; the gap is the operator, not convergence</h2>
-<p>Comparison after the first cycle from the same restart, when the two runs still have the same density field (relative density rms difference ≤ 5×10⁻⁹ at 16 and 8 pc; at 4 pc 54 of 2×10⁸ cells already differ by more than 1%). The potential is shifted to zero mean before comparing; g = −∇φ is differenced from the single-precision HDF5 output. MG with 2 V-cycles and converged MG give the same g to about 10⁻⁵, so the difference from FFT is the discretisation: BlockFFT solves the 7-point Laplacian in shearing coordinates with the disk vertical boundary, while MG uses the Cartesian stencil, a shear-periodic seam and root-FFT x3 faces.</p>
+<h2>MG matches BlockFFT to 1–5% in g; the gap is the operator, not convergence</h2>
+<p>Comparison after the first cycle from the same restart, when the two runs still have the same density field (relative density rms difference ≤ 5×10⁻⁹ at 16 and 8 pc; at 4 pc 54 of 2×10⁸ cells already differ by more than 1%). The potential is shifted to zero mean before comparing; g = −∇φ is differenced from the single-precision HDF5 output. MG with 2 V-cycles and converged MG give the same g to about 10⁻⁵, so the difference from FFT is the discretisation: BlockFFT solves the 7-point Laplacian in shearing coordinates with the disk vertical boundary, while MG uses the Cartesian stencil, a shear-periodic seam and root-FFT x3 faces. Tables, histograms, profiles and maps below are from the first campaign; the first table shows that the rerun gives the same numbers.</p>
+<h3>Rerun against first campaign</h3>
+<p class="note">MG with 2 V-cycles against BlockFFT, before → after. The full-box 4 pc pair now starts from t = 575 (t = 565 before), so that column compares different states. At 2 pc in the short box the BlockFFT reference is the first-cycle dump of a different run (job 286798, which crashed later), so its density differs slightly.</p>
+<div class="scroll"><table id="tV2acc" class="stack"></table></div>
+<h3>Full box, first campaign</h3>
 <div class="scroll"><table id="tAcc" class="stack"></table></div>
+<h3>Short box, first campaign</h3>
+<p class="note">Rep 1, single-precision HDF5. Relative to rms g and rms φ, the rms differences are 2× and 8× the full-box values, largely because the norms themselves are smaller: the short box leaves out the high-|z| gas, where |g| stays near 2πGΣ and φ keeps growing with |z|.</p>
+<div class="scroll"><table id="tShortAcc" class="stack"></table></div>
 <h3>Cell by cell: |g| from MG against BlockFFT</h3>
-<p class="note">Every cell of the box after the first cycle (rep 1), binned by its |g| in the BlockFFT run (x) and in the MG run (y), both from centred differences of the HDF5 φ in code units. Colour is the log of the fraction of cells, or of the mass, in each bin; cells on the diagonal agree. Weighting:</p>
+<p class="note">Every cell of the full box after the first cycle (rep 1), binned by its |g| in the BlockFFT run (x) and in the MG run (y), both from centred differences of the HDF5 φ in code units. Colour is the log of the fraction of cells, or of the mass, in each bin; cells on the diagonal agree. Weighting:</p>
 <div class="legend" id="hWt"></div>
 <div class="three" id="hist2d"><p class="note">Loading histograms…</p></div>
 <div class="two" style="margin-top:14px">
@@ -237,28 +348,49 @@ footer{padding:28px 0 48px;color:var(--ink2);font-size:14px}
 <h3>Midplane Δφ, MG − FFT</h3>
 <p class="note">Same plane, in units of the rms of φ over the box after removing the mean offset; each map has its own symmetric colour limit, given under it. Shear-periodic seam at the left and right edges.</p>
 <div class="three" id="maps"></div>
-</div></section>
-
-<section id="drift"><div class="wrap">
-<h2>Over 92 cycles the runs drift only where sinks form</h2>
+<h3>Over 92 cycles the runs drift only where sinks form</h3>
 <div class="txt" id="driftText"></div>
 <div class="scroll"><table id="tDrift" class="stack"></table></div>
 </div></section>
 
+<section id="anatomy"><div class="wrap">
+<h2>Hydro and CR work is the same with either solver; gravity alone decides the step</h2>
+<p>Each bar is the per-rank mean time per cycle, split into the loop phases Athena++ times, current code. Between solvers the time-integrator task list (hydro, CR and scalar fluxes) differs by at most 1.3% and the operator-split list (cooling) by at most 4%, so the difference in the step is the gravity solve. The 16 pc runs use 96 of a node’s 256 cores, so their per-rank times are flattered by the idle memory bandwidth.</p>
+<div class="legend" id="lgStep"></div>
+<div id="cStep"></div>
+<p class="note">Windows of 10 cycles, excluding the first and those with HDF5 output; mean of the repeats where there are two.</p>
+<h3>Throughput of each physics component, full box</h3>
+<div class="two">
+<div class="txt">
+<p>The same metric for each part of the step on its own: 32³ cells divided by that part’s time per cycle. MHD, cosmic rays and passive scalars are the time-integrator tasks grouped by name (MHD includes the hydro, field, EMF and primitive-variable tasks); the operator split is the cooling and source-term task list. These do not depend on the gravity solver, so each point is the mean of the BlockFFT, MG and MG-converged runs.</p>
+<p>All four hold their throughput from 768 to 6144 ranks. The drop from 96 to 768 ranks is the partly filled node at 16 pc.</p>
+</div>
+<div>
+<svg id="cComp" height="340" role="img" aria-label="Zone-cycles per second per rank of MHD, cosmic rays, passive scalars and operator split against MPI ranks, log scale"></svg>
+<p class="note">Log scale. Vertical dashed line: one node filled (256 ranks). Hover a point for the time per cycle.</p>
+</div>
+</div>
+<div class="scroll"><table id="tComp"></table></div>
+<p class="note">Zone-cycles/s/rank, with ms per cycle in brackets. Task-list overhead is the time-integrator phase minus the sum of its tasks (polling and waiting between tasks). Last column: throughput at 6144 ranks relative to 768.</p>
+</div></section>
+
 <section id="setup"><div class="wrap">
-<h2>Setup</h2>
+<h2>Setup and caveats</h2>
 <dl>
-<dt>Code</dt><dd>tigris branch <code>cr_prod-native-mg</code> at e74239947: <code>tigress_cr_prod</code> merged with <code>tigris_native_mg_master</code> (5da21d61a), plus the four commits of <code>mg_coarsest_exact</code> cherry-picked. GCC 14 + Cray MPICH 8.1 build, <code>--physics=crmhd --flux=hll</code>, <code>--grav=blockfft</code> or <code>--grav=mg</code>.</dd>
-<dt>Initial condition</dt><dd>Production LGR4 CRMHD 4 pc checkpoint at t = 565 (cycle 5047658). The 8 and 16 pc checkpoints are coarsened from it with <code>tigris_tools refine-restart --coarsen</code> (branch <code>coarsen-restart</code>): conserved integrals match to 3×10⁻¹⁵, all 4448 particles kept, |∇·B| dx / |B| ≤ 10⁻¹².</dd>
-<dt>Meshes</dt><dd>16 pc: 64×64×768, 96 ranks on 1 node. 8 pc: 128×128×1536, 768 ranks on 3 nodes. 4 pc: 256×256×3072, 6144 ranks on 24 nodes. 32³ cells per meshblock, one meshblock per rank, Turin nodes, <code>place=scatter:excl:group=cabinet</code>.</dd>
-<dt>Both solvers</dt><dd><code>gravity/output_gasonly_potential=false</code>, <code>gravity/solve_grav_hyperbolic_dt=false</code>, 100 cycles from the restart, <code>FI_CXI_RX_MATCH_MODE=hybrid</code> (needed by MG at 6144 ranks; FFT timings unchanged by it).</dd>
-<dt>MG input</dt><dd><code>mgmode=MGI</code>, <code>ix1_bc=ox1_bc=shear_periodic</code>, <code>ix2_bc=ox2_bc=periodic</code>, <code>ix3_bc=ox3_bc=user</code>, <code>mg_fft_faces=true</code>, <code>niteration=2</code>, <code>mg_exact_coarsest=true</code>. Converged runs (mgconv) replace <code>niteration</code> with <code>threshold=0</code>. First solve after the restart: 12 V-cycles.</dd>
+<dt>Code, current</dt><dd>tigris branch <code>cr_prod-native-mg</code> at f32033e8b: e74239947 merged with <code>amayer/tigris_native_mg_master</code> 75ad25926, plus <code>root_fft_timers-75ad259.patch</code> (timers only, uncommitted). GCC 14 + Cray MPICH 8.1 build, <code>--physics=crmhd --flux=hll</code>, <code>--grav=blockfft</code> or <code>--grav=mg</code>; executables <code>tigris_crmhd-{blockfft,mg}-gcc-mgscale2.exe</code>. The BlockFFT executable differs from the first campaign’s only in its build id.</dd>
+<dt>Code, first campaign</dt><dd>e74239947: <code>tigress_cr_prod</code> merged with <code>tigris_native_mg_master</code> (5da21d61a), plus the four commits of <code>mg_coarsest_exact</code> cherry-picked; the short-box MG executable adds <code>root_fft_timers.patch</code>.</dd>
+<dt>Initial condition</dt><dd>Production LGR4 CRMHD 4 pc checkpoint at t = 565 (cycle 5047658); the current full-box 4 pc runs use the production checkpoint at t = 575. The 8 and 16 pc checkpoints are coarsened from the t = 565 one with <code>tigris_tools refine-restart --coarsen</code> (branch <code>coarsen-restart</code>): conserved integrals match to 3×10⁻¹⁵, all 4448 particles kept, |∇·B| dx / |B| ≤ 10⁻¹².</dd>
+<dt>Full box</dt><dd>16 pc: 64×64×768, 96 ranks on 1 node. 8 pc: 128×128×1536, 768 ranks on 3 nodes. 4 pc: 256×256×3072, 6144 ranks on 24 nodes. 32³ cells per meshblock, one meshblock per rank, <code>place=scatter:excl:group=cabinet</code>.</dd>
+<dt>Short box</dt><dd>The 4 pc checkpoint cropped to |z| ≤ 1536 pc with <code>tigris_tools refine-restart --crop-x3</code> (branch <code>crop-restart</code>), coarsened to 8 pc and refined to 2 pc (<code>make_short_rst.pbs</code>; integrals match to 3×10⁻¹⁵, all 4444 particles in the slab kept). 8 pc: 128×128×384, 192 ranks on 1 node; 4 pc: 256×256×768, 1536 ranks on 8 nodes; 2 pc: 512×512×1536, 12288 ranks on 64 nodes. 192 ranks per node, 12 per CCD.</dd>
+<dt>Both solvers</dt><dd><code>gravity/output_gasonly_potential=false</code>, <code>gravity/solve_grav_hyperbolic_dt=false</code>, 100 cycles from the restart, <code>FI_CXI_RX_MATCH_MODE=hybrid</code>. MG: the gravity block in <a href="#practice">Best practice</a>; converged runs (mgconv) replace <code>niteration</code> with <code>threshold=0</code>. First solve after the restart: 12 V-cycles.</dd>
 <dt>Timing</dt><dd><code>job/output_timing</code> every 10 cycles; per-rank mean and slowest rank of each loop phase, excluding the first window and windows that write HDF5.</dd>
-<dt>Scripts</dt><dd><code>tigress_classic/athena/mg_scaling/</code> in tigris_scripts: <code>build.sh</code>, <code>coarsen_LGR4_crmhd.pbs</code>, <code>mg_scaling.pbs</code>, <code>analyze_timing.py</code>, <code>analyze_accuracy.py</code>, <code>report_data.py</code>. Runs in <code>/nobackup/ckim14/mg_scaling/runs</code>.</dd>
+<dt>AthenaFFT</dt><dd><code>tigris_crmhd-fft-gcc-mgscale2.exe</code>, same commit and build options as the others with <code>--grav=fft</code> (<code>FFTGravityDriver</code>, <code>grav_bc = disk</code> from the checkpoint’s input). Job 287332: full box at 4 pc only, BlockFFT and AthenaFFT alternating on the same 24 nodes, two repeats each; the AthenaFFT means in the charts are from this job, the BlockFFT ones from job 286790 (job 287332’s BlockFFT runs agree with them to 2%).</dd>
+<dt>Caveats</dt><dd id="v2Caveat">(1) Short box, 2 pc: the BlockFFT reference is the 12 Dec run (job 286546). All three BlockFFT runs at 12288 ranks on 13 Dec crashed with system-side errors on different node sets (xpmem_attach failures in MPI, ranks killed with signals 9, 11 and 7); one 4 pc BlockFFT run crashed the same way and passed on resubmission (job 286795). The BlockFFT code is unchanged between the two dates. The last crashed 2 pc run did write its first-cycle dump, which the accuracy table uses. (2) Full box: two repeats were left out of the means, 16 pc MG converged and 8 pc BlockFFT of repeat 1, which ran at the same time and were about 7× slower than in repeat 2 (the extra time sat in one MPI reduce), a disturbance outside the code.</dd>
+<dt>Scripts</dt><dd><code>tigress_classic/athena/mg_scaling/</code> in tigris_scripts: <code>build.sh</code>, <code>coarsen_LGR4_crmhd.pbs</code>, <code>mg_scaling.pbs</code>, <code>analyze_timing.py</code>, <code>analyze_accuracy.py</code>, <code>report_data.py</code>, <code>make_short_rst.pbs</code>, <code>accuracy_hist.pbs</code>, <code>root_fft_timers.patch</code>, <code>root_fft_timers-75ad259.patch</code>. Runs in <code>/nobackup/ckim14/mg_scaling/runs</code>.</dd>
 <dt>Cost</dt><dd id="spend"></dd>
 </dl>
 </div></section>
-<footer><div class="wrap">Generated 2026-12-11 from jobs listed above.</div></footer>
+<footer><div class="wrap">Generated 2026-12-14 from the jobs listed above.</div></footer>
 <div id="tip" role="tooltip"></div>
 
 <script id="data" type="application/json">__DATA__</script>
@@ -266,10 +398,23 @@ footer{padding:28px 0 48px;color:var(--ink2);font-size:14px}
 {
 const D=JSON.parse(document.getElementById('data').textContent);
 const RES=['16pc','8pc','4pc'],RL={'16pc':'16 pc','8pc':'8 pc','4pc':'4 pc'};
-const SV={fft:'BlockFFT',mg:'MG, 2 V-cycles',mgconv:'MG converged',mgnoex:'MG, no exact coarsest',mgdir:'MG, zero x3 BC, no FFT faces',mgper:'MG, periodic x1',mgplain:'MG, periodic x1, zero x3'};
+const SV={fft:'BlockFFT',afft:'AthenaFFT',mg:'MG, 2 V-cycles',mgconv:'MG converged',mgnoex:'MG, no exact coarsest',mgdir:'MG, zero x3 BC, no FFT faces',mgper:'MG, periodic x1',mgplain:'MG, periodic x1, zero x3'};
+// first campaign: full box (T) and short box (TS); current code (rerun with 75ad25926): T2, TS2
 const T=(r,s)=>D.timing.find(e=>e.res===r&&e.solver===s);
+const AX={res:RES,xs:[96,768,6144],T};
+const SRES=['8pc-z1536','4pc-z1536','2pc-z1536'];Object.assign(RL,{'8pc-z1536':'8 pc','4pc-z1536':'4 pc','2pc-z1536':'2 pc'});
+const TS=(r,s)=>(D.short||[]).find(e=>e.res===r&&e.solver===s);
+const V2=D.v2||{};
+const T2=(r,s)=>(V2.timing||[]).find(e=>e.res===r&&e.solver===s);
+const TS2=(r,s)=>(V2.short||[]).find(e=>e.res===r&&e.solver===s);
+const BOXES=[{key:'full',name:'Full box',res:RES,xs:[96,768,6144],Tn:T2,To:T,svg:'cV2full',lg:'lgV2'},
+             {key:'short',name:'Short box',res:SRES,xs:[192,1536,12288],Tn:TS2,To:TS,svg:'cV2short',lg:'lgV2s'}];
+const CFG=BOXES.flatMap(b=>b.res.map((r,i)=>({b,r,n:b.xs[i],name:`${b.name}, ${RL[r]}`})));
+const cur=(c,s)=>c.b.Tn(c.r,s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f=(x,d=3)=>Number(x).toFixed(d), ms=x=>(1000*x).toFixed(1);
+const ps=e=>500*e.SelfGravity;  // ms per solve: 2 solves per cycle
+const pct=x=>(100*x).toFixed(1)+'%';
 const sci=x=>{if(x===0)return '0';const e=Math.floor(Math.log10(Math.abs(x)));const m=x/10**e;return (Math.abs(e)<=2)?String(Number(x.toPrecision(2))):`${m.toFixed(1)}×10<sup>${e}</sup>`};
 const tip=document.getElementById('tip');
 const showTip=(ev,html)=>{tip.innerHTML=html;tip.style.display='block';const w=tip.offsetWidth,h=tip.offsetHeight;let x=ev.clientX+14,y=ev.clientY+14;if(x+w>innerWidth-8)x=ev.clientX-w-14;if(y+h>innerHeight-8)y=ev.clientY-h-14;tip.style.left=x+'px';tip.style.top=y+'px'};
@@ -278,18 +423,20 @@ document.addEventListener('pointermove',ev=>{const t=ev.target.closest('[data-ti
 document.addEventListener('focusin',ev=>{const t=ev.target.closest('[data-tip]');if(t){const r=t.getBoundingClientRect();showTip({clientX:r.left,clientY:r.bottom},t.dataset.tip)}});
 document.addEventListener('focusout',hideTip);
 const col=s=>`var(--${s})`;
+const dashed=c=>`repeating-linear-gradient(90deg,${c} 0 6px,transparent 6px 10px)`;
 const leg=(id,items,ln)=>{document.getElementById(id).innerHTML=items.map(([c,t])=>`<span><i class="${ln?'ln':''}" style="background:${c}"></i>${esc(t)}</span>`).join('')};
 const NS='http://www.w3.org/2000/svg';
 const el=(tag,a,txt)=>{const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);if(txt!=null)e.textContent=txt;return e};
+const set=(id,html)=>{const e=document.getElementById(id);if(e)e.innerHTML=html};
 
-/* line charts against rank count */
+/* line chart against rank count, one point per resolution of a box */
 const ZPR=32**3;  // cells per rank: one 32^3 meshblock per rank
 const zcs=e=>ZPR/e.All_slow, zcsNoG=e=>ZPR/(e.All_slow-e.SelfGravity);
 const kfmt=v=>v>=1e4?Math.round(v/1e3)+'k':String(Math.round(v));
-const lineChart=(id,H,lines,ymax,ystep,yfmt,logLo,vline)=>{
+const lineChart=(id,H,lines,ymax,ystep,yfmt,logLo,vline,ax=AX)=>{
  const svg=document.getElementById(id);svg.innerHTML='';
  const W=svg.getBoundingClientRect().width,m={l:48,r:118,t:12,b:40};
- const xs=[96,768,6144],lx=x=>m.l+(Math.log(x)-Math.log(96))/(Math.log(6144)-Math.log(96))*(W-m.l-m.r);
+ const xs=ax.xs,x0=xs[0],x1=xs[xs.length-1],lx=x=>m.l+(Math.log(x)-Math.log(x0))/(Math.log(x1)-Math.log(x0))*(W-m.l-m.r);
  // linear from 0, or (logLo given) log from logLo; ystep is then the list of tick values
  const ly=logLo?y=>H-m.b-Math.log(y/logLo)/Math.log(ymax/logLo)*(H-m.t-m.b):y=>H-m.b-y/ymax*(H-m.t-m.b);
  const ticks=logLo?ystep:Array.from({length:Math.round(ymax/ystep)+1},(_,i)=>i*ystep);
@@ -297,99 +444,215 @@ const lineChart=(id,H,lines,ymax,ystep,yfmt,logLo,vline)=>{
  svg.append(el('line',{x1:m.l,x2:W-m.r,y1:H-m.b,y2:H-m.b,stroke:'var(--axis)'}));
  if(vline){const x=lx(vline.x);svg.append(el('line',{x1:x,x2:x,y1:m.t,y2:H-m.b,stroke:'var(--ink2)','stroke-width':1.5,'stroke-dasharray':'4 4'}));
   svg.append(el('text',{x:x+6,y:m.t+12},vline.label))}
- RES.forEach((r,i)=>{svg.append(el('text',{x:lx(xs[i]),y:H-m.b+18,'text-anchor':'middle'},`${xs[i]} ranks`));svg.append(el('text',{x:lx(xs[i]),y:H-m.b+33,'text-anchor':'middle'},RL[r]))});
+ ax.res.forEach((r,i)=>{svg.append(el('text',{x:lx(xs[i]),y:H-m.b+18,'text-anchor':'middle'},`${xs[i].toLocaleString()} ranks`));svg.append(el('text',{x:lx(xs[i]),y:H-m.b+33,'text-anchor':'middle'},RL[r]))});
  const labs=[];
  for(const L of lines){
-  const E=r=>L.get?L.get(r):T(r,L.s);
-  const pts=RES.map((r,i)=>[lx(xs[i]),ly(L.val(E(r)))]);
+  const E=r=>L.get?L.get(r):ax.T(r,L.s);
+  const idx=ax.res.map((r,i)=>i).filter(i=>E(ax.res[i])!=null);if(!idx.length)continue;
+  const pts=idx.map(i=>[lx(xs[i]),ly(L.val(E(ax.res[i])))]);
   svg.append(el('polyline',{points:pts.map(p=>p.join(',')).join(' '),fill:'none',stroke:L.c,'stroke-width':2.5,'stroke-linejoin':'round','stroke-dasharray':L.dash||'none'}));
-  pts.forEach((p,i)=>{const e=E(RES[i]);const tp=`${L.tip(e)}<br><span class="tk" style="background:${L.c}"></span>${esc(L.name)}, ${RL[RES[i]]}, ${T(RES[i],'fft').nranks} ranks`;
+  pts.forEach((p,j)=>{const i=idx[j],e=E(ax.res[i]);const tp=`${L.tip(e)}<br><span class="tk" style="background:${L.c}"></span>${esc(L.name)}, ${RL[ax.res[i]]}, ${xs[i].toLocaleString()} ranks`;
    const c=el('circle',{cx:p[0],cy:p[1],r:5,fill:L.c,stroke:'var(--surf)','stroke-width':2,tabindex:0});c.dataset.tip=tp;svg.append(c);
    const hit=el('circle',{cx:p[0],cy:p[1],r:14,fill:'transparent'});hit.dataset.tip=tp;svg.append(hit)});
-  labs.push([L.lab,pts[2][1]]);
+  labs.push([L.lab,pts[pts.length-1][1]]);
  }
  labs.sort((a,b)=>a[1]-b[1]);for(let i=1;i<labs.length;i++)if(labs[i][1]-labs[i-1][1]<16)labs[i][1]=labs[i-1][1]+16;
  for(const [t,y] of labs)svg.append(el('text',{x:W-m.r+10,y:y+4,class:'lab'},t));
 };
-const LAB={fft:'BlockFFT',mg:'MG',mgconv:'MG converged'};
-const FULL={x:256,label:'1 full node, 256 ranks'};  // Turin nodes: 256 cores, one rank per core
-const weak=()=>lineChart('cWeak',330,['fft','mg','mgconv'].map(s=>({s,c:col(s),name:SV[s],lab:LAB[s],val:e=>e.SelfGravity,
- tip:e=>`<b>${f(e.SelfGravity)} s</b> per cycle<br>slowest rank ${f(e.SelfGravity_slow)} s`})),0.5,0.1,y=>y.toFixed(1));
-const tput=()=>lineChart('cTput',340,[...['fft','mg','mgconv'].map(s=>({s,c:col(s),name:SV[s],lab:LAB[s],val:zcs,
- tip:e=>`<b>${Math.round(zcs(e)).toLocaleString()}</b> zone-cycles/s/rank<br>${f(e.All_slow)} s per cycle`})),
- {s:'fft',c:'var(--ti)',dash:'6 4',name:'BlockFFT run, step minus gravity',lab:'Without gravity',val:zcsNoG,
- tip:e=>`<b>${Math.round(zcsNoG(e)).toLocaleString()}</b> zone-cycles/s/rank<br>${f(e.All_slow-e.SelfGravity)} s per cycle`}],350000,50000,kfmt,0,FULL);
-// physics components: mean over the fft, mg and mgconv runs (they agree within ~1%)
-const COMP=[['MHD','MHD','var(--cm)'],['CR','Cosmic rays','var(--cc)'],['Scalars','Passive scalars','var(--cs)'],['OpSplit','Operator split','var(--co)']];
-const compT=(r,k)=>{const es=['fft','mg','mgconv'].map(s=>T(r,s));return es.reduce((a,e)=>a+(k==='OpSplit'?e.OpSplit:e.comp[k]),0)/es.length};
-const comps=()=>lineChart('cComp',340,COMP.map(([k,n,c])=>({c,name:n,lab:n,get:r=>({t:compT(r,k)}),val:e=>ZPR/e.t,
- tip:e=>`<b>${Math.round(ZPR/e.t).toLocaleString()}</b> zone-cycles/s/rank<br>${ms(e.t)} ms per cycle`})),6e6,[3e5,1e6,3e6],kfmt,2e5,FULL);
-const compTable=()=>{
- const K=[...COMP.map(c=>[c[0],c[1]]),['Particles','Particles'],['TIgap','Task-list overhead']];
- const th=`<tr><th>Component</th>${RES.map(r=>`<th>${RL[r]}</th>`).join('')}<th>768 → 6144</th></tr>`;
- const tb=K.map(([k,n])=>`<tr><td>${n}</td>${RES.map(r=>`<td>${Math.round(ZPR/compT(r,k)/1e3).toLocaleString()}k <span class="note">(${ms(compT(r,k))} ms)</span></td>`).join('')}<td>${Math.round(100*compT('8pc',k)/compT('4pc',k))}%</td></tr>`).join('');
- document.getElementById('tComp').innerHTML=`<thead>${th}</thead><tbody>${tb}</tbody>`;
-};
-const tputTable=()=>{
- const cols=[['fft','BlockFFT',zcs],['mg','MG',zcs],['mgconv','MG converged',zcs],['fft','Without gravity',zcsNoG]];
- const th=`<tr><th>Resolution</th><th>Ranks</th>${cols.map(c=>`<th>${c[1]}</th>`).join('')}</tr>`;
- let tb=RES.map(r=>`<tr><td>${RL[r]}</td><td>${T(r,'fft').nranks}</td>${cols.map(([s,,fn])=>`<td>${Math.round(fn(T(r,s))).toLocaleString()}</td>`).join('')}</tr>`).join('');
- tb+=`<tr class="hl"><td>Efficiency, 768 → 6144 ranks</td><td></td>${cols.map(([s,,fn])=>`<td>${Math.round(100*fn(T('4pc',s))/fn(T('8pc',s)))}%</td>`).join('')}</tr>`;
- document.getElementById('tTput').innerHTML=`<thead>${th}</thead><tbody>${tb}</tbody>`;
-};
 
-/* stacked step bars */
-const step=()=>{
- const P=[['TimeIntegratorTaskList','Time integrator','var(--ti)'],['OpSplit','Operator split','var(--op)'],['Other','Other','var(--ot)']];
- leg('lgStep',[['var(--fft)','Gravity, BlockFFT'],['var(--mg)','Gravity, MG'],['var(--mgconv)','Gravity, MG converged'],...P.map(p=>[p[2],p[1]])]);
- const mx=Math.max(...D.timing.filter(e=>['fft','mg','mgconv'].includes(e.solver)).map(e=>e.All));
+/* log-log chart with series on their own x values (both boxes on one rank axis) */
+const xyChart=(id,H,series,xt,yt,ylo,yhi)=>{
+ const svg=document.getElementById(id);svg.innerHTML='';
+ const W=svg.getBoundingClientRect().width,m={l:40,r:18,t:12,b:40};
+ const x0=xt[0],x1=xt[xt.length-1],lx=x=>m.l+Math.log(x/x0)/Math.log(x1/x0)*(W-m.l-m.r);
+ const ly=y=>H-m.b-Math.log(y/ylo)/Math.log(yhi/ylo)*(H-m.t-m.b);
+ for(const y of yt){svg.append(el('line',{x1:m.l,x2:W-m.r,y1:ly(y),y2:ly(y),stroke:'var(--grid)'}));svg.append(el('text',{x:m.l-8,y:ly(y)+4,'text-anchor':'end'},String(y)))}
+ svg.append(el('line',{x1:m.l,x2:W-m.r,y1:H-m.b,y2:H-m.b,stroke:'var(--axis)'}));
+ for(const x of xt)svg.append(el('text',{x:lx(x),y:H-m.b+18,'text-anchor':'middle'},x.toLocaleString()));
+ svg.append(el('text',{x:(m.l+W-m.r)/2,y:H-6,'text-anchor':'middle'},'MPI ranks (32³ cells each)'));
+ for(const L of series){const P=L.pts.map(p=>[lx(p.x),ly(p.y)]);
+  svg.append(el('polyline',{points:P.map(p=>p.join(',')).join(' '),fill:'none',stroke:L.c,'stroke-width':2.5,'stroke-linejoin':'round','stroke-dasharray':L.dash||'none'}));
+  P.forEach((p,i)=>{const tp=L.pts[i].tip;const c=el('circle',{cx:p[0],cy:p[1],r:5,fill:L.c,stroke:'var(--surf)','stroke-width':2,tabindex:0});c.dataset.tip=tp;svg.append(c);
+   const h=el('circle',{cx:p[0],cy:p[1],r:14,fill:'transparent'});h.dataset.tip=tp;svg.append(h)});
+  // value label at the last point
+  const q=P[P.length-1],v=L.pts[L.pts.length-1].y;svg.append(el('text',{x:q[0],y:q[1]+(L.below?20:-11),'text-anchor':'middle',class:'lab'},v.toFixed(0)))}
+};
+const hero=()=>{const S=[];
+ for(const b of BOXES)for(const s of ['fft','afft','mg']){
+  const pts=b.res.map((r,i)=>{const e=b.Tn(r,s);return e?{x:b.xs[i],y:ps(e),tip:`<b>${ps(e).toFixed(1)} ms</b> per solve<br>slowest rank ${(500*e.SelfGravity_slow).toFixed(1)} ms<br>${SV[s]}, ${b.name.toLowerCase()}, ${RL[r]}, ${b.xs[i].toLocaleString()} ranks`}:null}).filter(Boolean);
+  if(pts.length)S.push({c:col(s),dash:b.key==='short'?'6 4':null,below:s==='mg',pts})}
+ xyChart('cHero',330,S,[96,192,768,1536,6144,12288],[3,10,30,100,300],3,300)};
+
+/* core: throughput against rank count, current code */
+const FULL={x:256,label:'1 full node'};  // Turin nodes: 256 cores, one rank per core
+const LABS={fft:'BlockFFT',afft:'AthenaFFT',mg:'MG',mgconv:'MG converged'};
+const tpCharts=()=>{const used=new Set();
+ for(const [b,id,ymax,vl] of [[BOXES[0],'cTpFull',350000,FULL],[BOXES[1],'cTpShort',250000,null]]){
+  const ss=['fft','afft','mg','mgconv'].filter(s=>b.res.some(r=>b.Tn(r,s)));if(!ss.length)continue;ss.forEach(s=>used.add(s));
+  lineChart(id,320,[...ss.map(s=>({s,c:col(s),name:SV[s],lab:LABS[s],val:zcs,tip:e=>`<b>${Math.round(zcs(e)).toLocaleString()}</b> zone-cycles/s/rank<br>${f(e.All_slow)} s per cycle (slowest rank)`})),
+   {s:'fft',c:'var(--ti)',dash:'6 4',name:'BlockFFT run, step minus gravity',lab:'No gravity',val:zcsNoG,tip:e=>`<b>${Math.round(zcsNoG(e)).toLocaleString()}</b> zone-cycles/s/rank<br>${f(e.All_slow-e.SelfGravity)} s per cycle`}],
+   ymax,50000,kfmt,0,vl,{res:b.res,xs:b.xs,T:b.Tn})}
+ leg('lgTp',[...[...used].map(s=>[col(s),SV[s]]),[dashed('var(--ti)'),'No gravity (BlockFFT run)']],true)};
+const tpEff=()=>{const eff=(b,s,i,j)=>{const a=b.Tn(b.res[i],s),c=b.Tn(b.res[j],s);return a&&c?Math.round(100*zcs(c)/zcs(a))+'%':'–'};
+ const F=BOXES[0],S=BOXES[1];
+ set('tpEff',`Weak-scaling efficiency of the step, 768 → 6144 ranks in the full box: BlockFFT ${eff(F,'fft',1,2)}, MG ${eff(F,'mg',1,2)}, MG converged ${eff(F,'mgconv',1,2)}; 192 → 12288 ranks in the short box: BlockFFT ${eff(S,'fft',0,2)}, MG ${eff(S,'mg',0,2)}, MG converged ${eff(S,'mgconv',0,2)}.`)};
+
+/* core: throughput relative to BlockFFT, diverging at 100% */
+const DV=[60,140],dpos=v=>(Math.max(DV[0],Math.min(DV[1],v))-DV[0])/(DV[1]-DV[0])*100;
+const dvBar=(v,c,tp)=>{const a=dpos(100),b=dpos(v);return `<div class="dv"><span tabindex="0" style="left:${Math.min(a,b).toFixed(2)}%;width:${Math.max(Math.abs(b-a),0.6).toFixed(2)}%;background:${c}" data-tip="${tp}"></span><span class="z" style="left:${a}%"></span></div>`};
+const relBars=()=>{
+ const hasA=CFG.some(c=>cur(c,'afft'));
+ leg('lgRel2',[[col('mg'),'MG, 2 V-cycles'],[col('mgconv'),'MG converged'],...(hasA?[[col('afft'),'AthenaFFT']]:[])]);
  let h='';
- for(const r of RES){const e0=T(r,'fft');h+=`<div class="grp">${RL[r]}, ${e0.nranks} ranks</div><div class="bars">`;
-  for(const s of ['fft','mg','mgconv']){const e=T(r,s);
-   const segs=[['SelfGravity','Gravity',col(s)],...P];
-   h+=`<div class="brow"><span class="nm">${esc(SV[s])}</span><div class="track" style="width:${(e.All/mx*100).toFixed(2)}%">${segs.map(([k,n,c])=>`<span tabindex="0" style="flex:${Math.max(e[k],0)} 1 0;background:${c}" data-tip="<b>${f(e[k],4)} s</b> per cycle<br>${esc(n)}, ${esc(SV[s])}, ${RL[r]}"></span>`).join('')}</div><span class="v">${f(e.All)} s</span></div>`}
+ for(const b of BOXES){h+=`<div class="grp">${b.name}</div><div class="bars">`;
+  b.res.forEach((r,i)=>{const a=b.Tn(r,'fft'),g=b.Tn(r,'mg'),c=b.Tn(r,'mgconv');if(!a||!g)return;
+   const tp=(e,nm,x)=>`<b>${Math.round(x)}%</b> of the BlockFFT step throughput<br>${Math.round(zcs(e)).toLocaleString()} against ${Math.round(zcs(a)).toLocaleString()} zone-cycles/s/rank<br>${nm}, ${b.name.toLowerCase()}, ${RL[r]}, ${b.xs[i].toLocaleString()} ranks`;
+   const v=100*zcs(g)/zcs(a),w=c?100*zcs(c)/zcs(a):null,x=b.Tn(r,'afft'),u=x?100*zcs(x)/zcs(a):null;
+   h+=`<div class="brow"><span class="nm">${RL[r]}, ${b.xs[i].toLocaleString()}</span><div class="dvs">${dvBar(v,col('mg'),tp(g,'MG, 2 V-cycles',v))}${w!=null?dvBar(w,col('mgconv'),tp(c,'MG converged',w)):''}${u!=null?dvBar(u,col('afft'),tp(x,'AthenaFFT',u)):''}</div><span class="v">${Math.round(v)}%</span></div>`});
   h+='</div>'}
- document.getElementById('cStep').innerHTML=h;
-};
+ h+=`<div class="brow dvax"><span></span><div>${[60,80,100,120,140].map(t=>`<span style="left:${dpos(t)}%">${t}%</span>`).join('')}</div><span></span></div>`;
+ set('cRel2',h+'<p class="note">Value: MG with 2 V-cycles.</p>')};
 
-/* cost model */
+/* core: what an MG solve is made of, against the BlockFFT solve */
+const PARTS=[['mgonly','Multigrid (V-cycles, coarsest solve)','var(--vc)'],['dist','x3 faces: distribute','var(--mg)'],['fother','x3 faces: other stages','var(--cm)']];
+const split=e=>{const F=e.faces,t=ps(e);if(!F)return [['mgonly',t]];const d=F.distribute.mean_ms,tot=F.total.mean_ms;return [['mgonly',Math.max(t-tot,0)],['dist',d],['fother',Math.max(tot-d,0)]]};
+const compBars=()=>{
+ const hasA=CFG.some(c=>cur(c,'afft'));
+ leg('lgComp2',[[col('fft'),'BlockFFT solve'],...(hasA?[[col('afft'),'AthenaFFT solve']]:[]),...PARTS.map(p=>[p[2],p[1]])]);
+ let h='';
+ for(const c of CFG){const a=cur(c,'fft'),g=cur(c,'mg'),x=cur(c,'afft');if(!a||!g)continue;const mx=Math.max(ps(a),ps(g),x?ps(x):0);
+  h+=`<div class="grp">${c.name}, ${c.n.toLocaleString()} ranks</div><div class="bars">`;
+  for(const [s,e] of [['fft',a],['afft',x]])if(e)h+=`<div class="brow"><span class="nm">${SV[s]}</span><div class="track" style="height:16px;width:${(ps(e)/mx*100).toFixed(2)}%"><span tabindex="0" style="flex:1;background:${col(s)}" data-tip="<b>${ps(e).toFixed(1)} ms</b> per solve<br>${SV[s]}, ${c.name}"></span></div><span class="v">${ps(e).toFixed(1)}</span></div>`;
+  h+=`<div class="brow"><span class="nm">MG</span><div class="track" style="height:16px;width:${(ps(g)/mx*100).toFixed(2)}%">${split(g).map(([k,v])=>{const P=PARTS.find(p=>p[0]===k);return `<span tabindex="0" style="flex:${v} 1 0;background:${P[2]}" data-tip="<b>${v.toFixed(1)} ms</b> per solve (${Math.round(100*v/ps(g))}%)<br>${esc(P[1])}, ${c.name}"></span>`}).join('')}</div><span class="v">${ps(g).toFixed(1)}</span></div></div>`}
+ set('cComp2',h)};
+
+/* core: accuracy bars, current code */
+const SA2=(r,ref,test)=>(V2.acc||[]).find(e=>e.res===r&&e.ref===ref&&e.test===test);
+const accBars=()=>{let h='';
+ for(const b of BOXES){h+=`<div class="grp">${b.name}</div><div class="bars">`;
+  b.res.forEach(r=>{const e=SA2(r,'fft','mg');if(!e)return;const v=e.g_massweighted_err;
+   h+=`<div class="brow"><span class="nm">${RL[r]}</span><div class="track" style="height:16px;width:${Math.min(100,v/0.05*100).toFixed(2)}%"><span tabindex="0" style="flex:1;background:var(--mg)" data-tip="<b>${pct(v)}</b> mass-weighted |Δg| / |g|<br>g rms difference / rms g: ${sci(e.g_rms_err)}<br>φ rms difference / rms φ: ${sci(e.phi_rms_err)}<br>${b.name}, ${RL[r]}"></span></div><span class="v">${pct(v)}</span></div>`});
+  h+='</div>'}
+ set('cAcc2',h+'<p class="note">Bar length: 0 to 5%.</p>');
+ const x=SA2('4pc','fft','afft');
+ if(x)set('afftAcc',`<b style="color:var(--ink)">AthenaFFT against BlockFFT</b>, full box, 4 pc, same first cycle: mass-weighted |Δg| / |g| ${x.g_massweighted_err<1e-3?sci(x.g_massweighted_err):pct(x.g_massweighted_err)}, g rms difference / rms g ${sci(x.g_rms_err)}, φ rms difference / rms φ ${sci(x.phi_rms_err)}.`)};
+
+/* core: all current numbers */
+const coreTable=()=>{
+ const ss=['fft',...(CFG.some(c=>cur(c,'afft'))?['afft']:[]),'mg','mgconv'],SH={fft:'BlockFFT',afft:'AthenaFFT',mg:'MG',mgconv:'MG conv.'};
+ const th=`<tr><th></th><th></th><th></th><th colspan="${ss.length+1}">Zone-cycles/s/rank, whole step</th><th colspan="${ss.length+1}">Gravity, ms per solve (mean over ranks)</th></tr><tr><th>Box, resolution</th><th>Ranks</th><th>Nodes</th>${ss.map(s=>`<th>${SH[s]}</th>`).join('')}<th>No gravity</th>${ss.map(s=>`<th>${SH[s]}</th>`).join('')}<th>MG x3 faces</th></tr>`;
+ const tb=CFG.map(c=>{const g=cur(c,'mg'),a=cur(c,'fft');if(!g||!a)return '';const E=ss.map(s=>cur(c,s));
+  return `<tr><td>${c.name}</td><td>${c.n.toLocaleString()}</td><td>${g.nodes}</td>${E.map(e=>`<td>${e?Math.round(zcs(e)).toLocaleString():'–'}</td>`).join('')}<td>${Math.round(zcsNoG(a)).toLocaleString()}</td>${E.map(e=>`<td>${e?ps(e).toFixed(1):'–'}</td>`).join('')}<td>${g.faces?g.faces.total.mean_ms.toFixed(1):'–'}</td></tr>`}).join('');
+ set('tCore',`<thead>${th}</thead><tbody>${tb}</tbody>`)};
+
+/* open issues: short-box MG solve, current code */
+const SAX2={res:SRES,xs:[192,1536,12288],T:TS2};
+const FS=r=>TS2(r,'mg')?.faces;
+const openChart=()=>{if(!SRES.every(r=>FS(r)&&TS2(r,'fft')))return;
+ const L=(c,name,lab,get,val,dash)=>({c,name,lab,get,val,dash,tip:e=>`<b>${val(e).toFixed(1)} ms</b> per solve`});
+ const g=r=>TS2(r,'mg');
+ lineChart('cOpen',340,[
+  L(col('mg'),'MG solve, 2 V-cycles','MG solve',g,ps),
+  L(col('fft'),'Whole BlockFFT solve','BlockFFT',r=>TS2(r,'fft'),ps,'6 4'),
+  L('var(--cm)','Distribute faces, mean over ranks','Distribute',FS,e=>e.distribute.mean_ms),
+  L('var(--cs)','Inverse FFT on the face ranks, slowest rank','Face-rank FFT',FS,e=>e.faces.max_ms),
+  L('var(--co)','z sums, mean over ranks','z sums',FS,e=>e.z_sum.mean_ms),
+  L('var(--ti)','Multigrid without the faces','Multigrid',g,e=>ps(e)-e.faces.total.mean_ms)],
+  300,[0.3,1,3,10,30,100,300],v=>String(v),0.3,null,SAX2)};
+const FST=[['gather','Gather root density'],['shear','Shear roll/unroll'],['remap0','Remap brick → x pencils'],['fft_x','FFT in x'],['remap1','Remap x → y pencils'],['fft_y','FFT in y'],['z_sum','z sums (Green’s function)'],['z_reduce','z reduce over the column'],['collect','Collect layers on face ranks'],['faces','Inverse FFT, face tables'],['distribute','Distribute faces'],['total','Total']];
+const openTable=()=>{const cs=CFG.filter(c=>cur(c,'mg')?.faces&&cur(c,'fft'));if(!cs.length)return;
+ const cell=v=>v?`${v.mean_ms.toFixed(1)} / ${v.max_ms.toFixed(1)}`:'–';
+ const th=`<tr><th>Stage</th>${cs.map(c=>`<th>${c.name}, ${c.n.toLocaleString()}</th>`).join('')}</tr>`;
+ const tb=FST.map(([k,n])=>`<tr class="${['distribute','faces','total'].includes(k)?'hl':''}"><td>${n}</td>${cs.map(c=>`<td>${cell(cur(c,'mg').faces[k])}</td>`).join('')}</tr>`).join('')
+  +`<tr><td>Whole MG solve</td>${cs.map(c=>{const e=cur(c,'mg');return `<td>${ps(e).toFixed(1)} / ${(500*e.SelfGravity_slow).toFixed(1)}</td>`}).join('')}</tr>`
+  +`<tr><td>Whole BlockFFT solve</td>${cs.map(c=>{const e=cur(c,'fft');return `<td>${ps(e).toFixed(1)} / ${(500*e.SelfGravity_slow).toFixed(1)}</td>`}).join('')}</tr>`;
+ set('tOpen',`<thead>${th}</thead><tbody>${tb}</tbody>`)};
+
+/* resolved: before and after 75ad25926 */
+const v2ok=b=>b.res.every(r=>b.Tn(r,'fft')&&b.Tn(r,'mg')&&b.To(r,'mg'));
+const v2Charts=()=>{for(const b of BOXES){if(!v2ok(b))continue;
+ const ax={res:b.res,xs:b.xs,T:b.Tn};
+ const L=(c,name,lab,get,dash)=>({c,name,lab,get,dash,val:ps,tip:e=>`<b>${ps(e).toFixed(1)} ms</b> per solve<br>slowest rank ${(500*e.SelfGravity_slow).toFixed(1)} ms`});
+ lineChart(b.svg,300,[L(col('fft'),'BlockFFT','BlockFFT',r=>b.Tn(r,'fft')),
+  L(col('mg'),'MG before (5da21d61a)','MG before',r=>b.To(r,'mg'),'6 4'),
+  L(col('mg'),'MG after (75ad25926)','MG after',r=>b.Tn(r,'mg'))],
+  2000,[3,10,30,100,300,1000],v=>String(v),2,null,ax);
+ leg(b.lg,[[col('fft'),'BlockFFT'],[col('mg'),'MG after'],[dashed(col('mg')),'MG before']],true)}};
+const v2Table=()=>{const bs=BOXES.filter(v2ok);if(!bs.length)return;
+ const th=`<tr><th>Box, resolution</th><th>Ranks</th><th>BlockFFT</th><th>MG before</th><th>MG after</th><th>MG / BlockFFT, before → after</th><th>Gravity per solve: FFT / MG before / MG after</th></tr>`;
+ const tb=bs.map(b=>b.res.map(r=>{const a=b.Tn(r,'fft'),o=b.To(r,'mg'),n=b.Tn(r,'mg'),a0=b.To(r,'fft')||a;
+  return `<tr><td>${b.name}, ${RL[r]}</td><td>${n.nranks.toLocaleString()}</td><td>${Math.round(zcs(a)).toLocaleString()}</td><td>${Math.round(zcs(o)).toLocaleString()}</td><td>${Math.round(zcs(n)).toLocaleString()}</td><td>${Math.round(100*zcs(o)/zcs(a0))}% → ${Math.round(100*zcs(n)/zcs(a))}%</td><td>${ps(a).toFixed(1)} / ${ps(o).toFixed(1)} / ${ps(n).toFixed(1)} ms</td></tr>`}).join('')).join('');
+ set('tV2',`<thead>${th}</thead><tbody>${tb}</tbody>`)};
+// cost model: fixed part + 2 V-cycles per solve, one V-cycle from the converged runs
+const cm=(Tf,r)=>{const b=Tf(r,'mg'),c=Tf(r,'mgconv');if(!b||!c||!(c.vcycles>2))return null;const vc=(ps(c)-ps(b))/(c.vcycles-2);return {fix:ps(b)-2*vc,vc}};
 const cost=()=>{
  leg('lgCost',[['var(--fft)','BlockFFT solve'],['var(--mg)','MG fixed part'],['var(--vc)','MG, 2 V-cycles']]);
- const rows=RES.map(r=>{const a=T(r,'fft'),b=T(r,'mg'),c=T(r,'mgconv');const vc=(c.SelfGravity-b.SelfGravity)/(2*(c.vcycles-2));return {r,n:a.nranks,fft:a.SelfGravity/2,fix:b.SelfGravity/2-2*vc,vc}});
- const mx=Math.max(...rows.map(o=>o.fix+2*o.vc));
+ const rows=RES.map((r,i)=>({r,n:AX.xs[i],fft:T2(r,'fft')?ps(T2(r,'fft')):null,old:cm(T,r),now:cm(T2,r),faces:T2(r,'mg')?.faces?.total.mean_ms}));
+ const mx=Math.max(...rows.flatMap(o=>[o.old,o.now].filter(Boolean).map(x=>x.fix+2*x.vc)),...rows.map(o=>o.fft||0));
+ const bar=(nm,x,r)=>`<div class="brow"><span class="nm">${nm}</span><div class="track" style="height:16px;width:${((x.fix+2*x.vc)/mx*100).toFixed(2)}%"><span tabindex="0" style="flex:${Math.max(x.fix,0)} 1 0;background:var(--mg)" data-tip="<b>${x.fix.toFixed(1)} ms</b> per solve<br>MG fixed part, ${nm}, ${RL[r]}"></span><span tabindex="0" style="flex:${2*x.vc} 1 0;background:var(--vc)" data-tip="<b>${(2*x.vc).toFixed(1)} ms</b> per solve<br>2 V-cycles at ${x.vc.toFixed(2)} ms each, ${nm}, ${RL[r]}"></span></div><span class="v">${(x.fix+2*x.vc).toFixed(1)}</span></div>`;
  let h='';
- for(const o of rows){h+=`<div class="grp">${RL[o.r]}, ${o.n} ranks</div><div class="bars">`;
-  h+=`<div class="brow"><span class="nm">BlockFFT</span><div class="track" style="width:${(o.fft/mx*100).toFixed(2)}%"><span tabindex="0" style="flex:1;background:var(--fft)" data-tip="<b>${ms(o.fft)} ms</b> per solve<br>BlockFFT, ${RL[o.r]}"></span></div><span class="v">${ms(o.fft)}</span></div>`;
-  h+=`<div class="brow"><span class="nm">MG</span><div class="track" style="width:${((o.fix+2*o.vc)/mx*100).toFixed(2)}%"><span tabindex="0" style="flex:${o.fix} 1 0;background:var(--mg)" data-tip="<b>${ms(o.fix)} ms</b> per solve<br>MG fixed part, ${RL[o.r]}"></span><span tabindex="0" style="flex:${2*o.vc} 1 0;background:var(--vc)" data-tip="<b>${ms(2*o.vc)} ms</b> per solve<br>2 V-cycles at ${ms(o.vc)} ms each, ${RL[o.r]}"></span></div><span class="v">${ms(o.fix+2*o.vc)}</span></div></div>`}
- h+='<p class="note" style="margin-top:6px">Values in ms per solve.</p>';
- document.getElementById('cCost').innerHTML=h;
-};
-
-/* ablations */
+ for(const o of rows){h+=`<div class="grp">${RL[o.r]}, ${o.n.toLocaleString()} ranks</div><div class="bars">`;
+  if(o.fft!=null)h+=`<div class="brow"><span class="nm">BlockFFT</span><div class="track" style="height:16px;width:${(o.fft/mx*100).toFixed(2)}%"><span tabindex="0" style="flex:1;background:var(--fft)" data-tip="<b>${o.fft.toFixed(1)} ms</b> per solve<br>BlockFFT, ${RL[o.r]}"></span></div><span class="v">${o.fft.toFixed(1)}</span></div>`;
+  if(o.old)h+=bar('MG before',o.old,o.r);
+  if(o.now)h+=bar('MG after',o.now,o.r);
+  h+='</div>'}
+ set('cCost',h+'<p class="note" style="margin-top:6px">ms per solve, full box; one scale for all bars.</p>');
+ if(!rows.every(o=>o.old&&o.now))return;
+ const L3=(fn,d=1)=>rows.map(o=>fn(o).toFixed(d)).join(', ').replace(/, ([^,]*)$/,' and $1');
+ set('costText',`<p>The production setting (<code>niteration=2</code>) does exactly 2 V-cycles per solve after the first; the converged runs (<code>threshold=0</code>) do 9.5 to 11. Their difference gives the cost of one V-cycle, and the rest of the MG solve is a fixed part that does not depend on how many V-cycles run.</p>
+<p><b>Before:</b> one V-cycle cost ${L3(o=>o.old.vc)} ms at 96, 768 and 6144 ranks, a reasonable weak scaling for a multigrid hierarchy, while the fixed part grew from ${L3(o=>o.old.fix)} ms, 10× from 768 to 6144 ranks, faster than the 8× rank count. At 6144 ranks it alone was ${(rows[2].old.fix/rows[2].fft).toFixed(1)}× the whole BlockFFT solve.</p>
+<p><b>After:</b> the V-cycles cost the same (${L3(o=>o.now.vc)} ms) and the fixed part is ${L3(o=>o.now.fix)} ms, within a few ms of the x3-face time the stage timers measure in the same runs (${L3(o=>o.faces||0)} ms).</p>`)};
 const ablate=()=>{
  const AB=['mgnoex','mgdir','mgper','mgplain'].filter(s=>RES.some(r=>T(r,s)));
  if(!AB.length)return;
+ leg('lgAb',[['var(--fft)','BlockFFT'],['var(--mg)','MG as used'],['var(--ti)','MG, one change']]);
  const ss=['fft','mg',...AB];
- const th=`<tr><th>Configuration</th>${RES.map(r=>`<th>${RL[r]}</th>`).join('')}<th>4 pc vs MG</th></tr>`;
- const tb=ss.map(s=>`<tr class="${s==='mg'?'hl':''}"><td>${esc(SV[s])}</td>${RES.map(r=>{const e=T(r,s);return `<td>${e?ms(e.SelfGravity/2):'–'}</td>`}).join('')}<td>${T('4pc',s)?(T('4pc',s).SelfGravity/T('4pc','mg').SelfGravity).toFixed(2)+'×':'–'}</td></tr>`).join('');
- document.getElementById('tAb').innerHTML=`<thead>${th}</thead><tbody>${tb}</tbody>`;
- const mx=Math.max(...ss.map(s=>T('4pc',s)?.SelfGravity||0))/2;
- let h='<div class="grp">4 pc, 6144 ranks: gravity per solve</div><div class="bars">';
+ const th=`<tr><th>First campaign, ms per solve</th>${RES.map(r=>`<th>${RL[r]}</th>`).join('')}<th>4 pc vs MG</th></tr>`;
+ const tb=ss.map(s=>`<tr class="${s==='mg'?'hl':''}"><td>${esc(SV[s])}</td>${RES.map(r=>{const e=T(r,s);return `<td>${e?ps(e).toFixed(1):'–'}</td>`}).join('')}<td>${T('4pc',s)?(T('4pc',s).SelfGravity/T('4pc','mg').SelfGravity).toFixed(2)+'×':'–'}</td></tr>`).join('');
+ set('tAb',`<thead>${th}</thead><tbody>${tb}</tbody>`);
+ const mx=Math.max(...ss.map(s=>T('4pc',s)?ps(T('4pc',s)):0));
+ let h='<div class="grp">First campaign, 4 pc, 6144 ranks: gravity per solve</div><div class="bars">';
  for(const s of ss){const e=T('4pc',s);if(!e)continue;const c=s==='fft'?'var(--fft)':s==='mg'?'var(--mg)':'var(--ti)';
-  h+=`<div class="brow"><span class="nm">${esc(SV[s])}</span><div class="track" style="width:${(e.SelfGravity/2/mx*100).toFixed(2)}%"><span tabindex="0" style="flex:1;background:${c}" data-tip="<b>${ms(e.SelfGravity/2)} ms</b> per solve<br>${esc(SV[s])}, 4 pc"></span></div><span class="v">${ms(e.SelfGravity/2)}</span></div>`}
- document.getElementById('cAb').innerHTML=h+'</div><p class="note">ms per solve (half the per-cycle gravity time). Table: all resolutions.</p>';
-};
+  h+=`<div class="brow w"><span class="nm">${esc(SV[s])}</span><div class="track" style="height:16px;width:${(ps(e)/mx*100).toFixed(2)}%"><span tabindex="0" style="flex:1;background:${c}" data-tip="<b>${ps(e).toFixed(1)} ms</b> per solve<br>${esc(SV[s])}, 4 pc"></span></div><span class="v">${ps(e).toFixed(1)}</span></div>`}
+ set('cAb',h+'</div>')};
+const baBars=()=>{const o=TS('2pc-z1536','mg')?.faces,n=TS2('2pc-z1536','mg')?.faces;if(!o||!n)return;
+ leg('lgBA',[['var(--op)','Before (5da21d61a)'],['var(--mg)','After (75ad25926)']]);
+ const mx=Math.max(o.total.mean_ms,n.total.mean_ms);
+ const tr=(v,c,tp)=>v?`<div class="track" style="height:11px;width:${Math.max(v.mean_ms/mx*100,0.4).toFixed(2)}%"><span tabindex="0" style="flex:1;background:${c}" data-tip="${tp}"></span></div>`:'<div style="height:11px"></div>';
+ const tt=(v,w,nm)=>v?`<b>${v.mean_ms.toFixed(1)} ms</b> per solve ${w} (slowest rank ${v.max_ms.toFixed(1)})<br>${esc(nm)}, short box, 2 pc`:'';
+ let h='<div class="bars">';
+ for(const [k,nm] of FST){const a=o[k],b=n[k];
+  h+=`<div class="brow w"><span class="nm">${nm}</span><div class="dvs">${tr(a,'var(--op)',tt(a,'before',nm))}${tr(b,'var(--mg)',tt(b,'after',nm))}</div><span class="v">${a?a.mean_ms.toFixed(0):'–'} → ${b?b.mean_ms.toFixed(0):'–'}</span></div>`}
+ set('cBA',h+'</div>')};
+const baTable=()=>{const rs=SRES.filter(r=>TS(r,'mg')?.faces&&TS2(r,'mg')?.faces);if(!rs.length)return;
+ const th=`<tr><th>Stage</th>${rs.map(r=>`<th>${RL[r]}, ${TS2(r,'mg').nranks.toLocaleString()} ranks</th>`).join('')}</tr>`;
+ const tb=FST.map(([k,nm])=>`<tr class="${['remap1','distribute','total'].includes(k)?'hl':''}"><td>${nm}</td>${rs.map(r=>{const a=TS(r,'mg').faces[k],b=TS2(r,'mg').faces[k];return `<td>${a?a.mean_ms.toFixed(1):'–'} → ${b?b.mean_ms.toFixed(1):'–'}</td>`}).join('')}</tr>`).join('');
+ set('tBA',`<thead>${th}</thead><tbody>${tb}</tbody>`)};
 
-/* accuracy table */
+/* accuracy tables */
 const A=(r,ref,test,dump='first')=>D.accuracy.find(e=>e.res===r&&e.ref===ref&&e.test===test&&e.dump===dump);
-const pct=x=>(100*x).toFixed(1)+'%';
+const SA=(r,ref,test)=>(D.short_acc||[]).find(e=>e.res===r&&e.ref===ref&&e.test===test);
 const acc=()=>{
  const rows=[['φ rms difference / rms φ',e=>sci(e.phi_rms_err)],['g rms difference / rms g',e=>sci(e.g_rms_err)],['mass-weighted |Δg| / |g|',e=>pct(e.g_massweighted_err)],['99th pct. pointwise |Δg|/|g|',e=>pct(e.g_p99_pointwise_rel)],['max |Δg| / max |g|',e=>pct(e.g_max_err_over_max)],['g rms, |z| < 300 pc',e=>sci(e.g_rms_err_mid)],['g rms, 300 – 3000 pc',e=>sci(e.g_rms_err_disk)],['g rms, |z| > 3000 pc',e=>sci(e.g_rms_err_halo)]];
  const cols=[];for(const r of RES)cols.push([r,'fft','mg',`MG vs FFT, ${RL[r]}`]);for(const r of RES)cols.push([r,'mgconv','mg',`MG vs converged, ${RL[r]}`]);
  const th=`<tr><th>Metric</th>${cols.map(c=>`<th>${c[3]}</th>`).join('')}</tr>`;
- const tb=rows.map(([n,fn])=>`<tr><td>${n}</td>${cols.map(c=>`<td>${fn(A(c[0],c[1],c[2]))}</td>`).join('')}</tr>`).join('');
- document.getElementById('tAcc').innerHTML=`<thead>${th}</thead><tbody>${tb}</tbody>`;
-};
+ const tb=rows.map(([n,fn])=>`<tr><td>${n}</td>${cols.map(c=>{const e=A(c[0],c[1],c[2]);return `<td>${e?fn(e):'–'}</td>`}).join('')}</tr>`).join('');
+ set('tAcc',`<thead>${th}</thead><tbody>${tb}</tbody>`)};
+const shortAcc=()=>{
+ const rs=SRES.filter(r=>SA(r,'fft','mg'));
+ if(!rs.length){set('tShortAcc','<tbody><tr><td>Accuracy data not available.</td></tr></tbody>');return}
+ const rows=[['φ rms difference / rms φ',e=>sci(e.phi_rms_err)],['g rms difference / rms g',e=>sci(e.g_rms_err)],['mass-weighted |Δg| / |g|',e=>pct(e.g_massweighted_err)],['99th pct. pointwise |Δg|/|g|',e=>pct(e.g_p99_pointwise_rel)],['max |Δg| / max |g|',e=>pct(e.g_max_err_over_max)],['g rms, |z| < 300 pc',e=>sci(e.g_rms_err_mid)]];
+ const cols=[...rs.map(r=>[r,'fft','mg',`MG vs FFT, ${RL[r]}`]),...rs.map(r=>[r,'mgconv','mg',`MG vs converged, ${RL[r]}`])];
+ const th=`<tr><th>Metric</th>${cols.map(c=>`<th>${c[3]}</th>`).join('')}</tr>`;
+ const tb=rows.map(([n,fn])=>`<tr><td>${n}</td>${cols.map(c=>{const e=SA(c[0],c[1],c[2]);return `<td>${e?fn(e):'–'}</td>`}).join('')}</tr>`).join('');
+ set('tShortAcc',`<thead>${th}</thead><tbody>${tb}</tbody>`)};
+const v2Acc=()=>{const cols=[];
+ for(const b of BOXES)for(const r of b.res){const n=SA2(r,'fft','mg');if(!n)continue;const o=b.key==='full'?A(r,'fft','mg'):SA(r,'fft','mg');cols.push({b,r,o,n})}
+ if(!cols.length){set('tV2acc','<tbody><tr><td>Accuracy data not available.</td></tr></tbody>');return}
+ const rows=[['φ rms difference / rms φ',e=>sci(e.phi_rms_err)],['g rms difference / rms g',e=>sci(e.g_rms_err)],['mass-weighted |Δg| / |g|',e=>pct(e.g_massweighted_err)],['max |Δg| / max |g|',e=>pct(e.g_max_err_over_max)]];
+ const th=`<tr><th>Metric</th>${cols.map(c=>`<th>${c.b.name}, ${RL[c.r]}</th>`).join('')}</tr>`;
+ const tb=rows.map(([nm,fn])=>`<tr><td>${nm}</td>${cols.map(c=>`<td>${c.o?fn(c.o):'–'} → ${fn(c.n)}</td>`).join('')}</tr>`).join('');
+ set('tV2acc',`<thead>${th}</thead><tbody>${tb}</tbody>`)};
 
 /* density bins */
 let binRes='16pc';
@@ -426,7 +689,30 @@ const prof=()=>{
  hit.addEventListener('pointerleave',()=>{cross.setAttribute('visibility','hidden');hideTip()});
 };
 
-/* midplane maps */
+/* step anatomy, current code */
+const step=()=>{
+ const P=[['TimeIntegratorTaskList','Time integrator','var(--ti)'],['OpSplit','Operator split','var(--op)'],['Other','Other','var(--ot)']];
+ const SS=['fft','afft','mg','mgconv'].filter(s=>CFG.some(c=>cur(c,s)));
+ leg('lgStep',[...SS.map(s=>[col(s),`Gravity, ${SV[s]}`]),...P.map(p=>[p[2],p[1]])]);
+ const es=CFG.flatMap(c=>SS.map(s=>cur(c,s)).filter(Boolean));if(!es.length)return;
+ const mx=Math.max(...es.map(e=>e.All));
+ let h='';
+ for(const c of CFG){h+=`<div class="grp">${c.name}, ${c.n.toLocaleString()} ranks</div><div class="bars">`;
+  for(const s of SS){const e=cur(c,s);if(!e)continue;
+   const segs=[['SelfGravity','Gravity',col(s)],...P];
+   h+=`<div class="brow"><span class="nm">${esc(SV[s])}</span><div class="track" style="height:16px;width:${(e.All/mx*100).toFixed(2)}%">${segs.map(([k,n,cc])=>`<span tabindex="0" style="flex:${Math.max(e[k],0)} 1 0;background:${cc}" data-tip="<b>${f(e[k],4)} s</b> per cycle<br>${esc(n)}, ${esc(SV[s])}, ${c.name}"></span>`).join('')}</div><span class="v">${f(e.All)} s</span></div>`}
+  h+='</div>'}
+ set('cStep',h)};
+const COMP=[['MHD','MHD','var(--cm)'],['CR','Cosmic rays','var(--cc)'],['Scalars','Passive scalars','var(--cs)'],['OpSplit','Operator split','var(--co)']];
+const compT=(r,k)=>{const es=['fft','mg','mgconv'].map(s=>T2(r,s)).filter(Boolean);return es.reduce((a,e)=>a+(k==='OpSplit'?e.OpSplit:e.comp[k]),0)/es.length};
+const comps=()=>{if(!RES.every(r=>T2(r,'fft')))return;lineChart('cComp',340,COMP.map(([k,n,c])=>({c,name:n,lab:n,get:r=>({t:compT(r,k)}),val:e=>ZPR/e.t,
+ tip:e=>`<b>${Math.round(ZPR/e.t).toLocaleString()}</b> zone-cycles/s/rank<br>${ms(e.t)} ms per cycle`})),6e6,[3e5,1e6,3e6],kfmt,2e5,FULL)};
+const compTable=()=>{if(!RES.every(r=>T2(r,'fft')))return;
+ const K=[...COMP.map(c=>[c[0],c[1]]),['Particles','Particles'],['TIgap','Task-list overhead']];
+ const th=`<tr><th>Component</th>${RES.map(r=>`<th>${RL[r]}</th>`).join('')}<th>768 → 6144</th></tr>`;
+ const tb=K.map(([k,n])=>`<tr><td>${n}</td>${RES.map(r=>`<td>${Math.round(ZPR/compT(r,k)/1e3).toLocaleString()}k <span class="note">(${ms(compT(r,k))} ms)</span></td>`).join('')}<td>${Math.round(100*compT('8pc',k)/compT('4pc',k))}%</td></tr>`).join('');
+ set('tComp',`<thead>${th}</thead><tbody>${tb}</tbody>`)};
+
 const rgb=v=>{const d=document.createElement('div');d.style.color=`var(${v})`;document.body.append(d);const c=getComputedStyle(d).color;d.remove();return (c.match(/[\d.]+/g)||[0,0,0]).slice(0,3).map(Number)};
 // paint grid g[j][i] (j = y, up) with t(v) in [-1,1] (diverging) or [0,1] (sequential, 3 stops)
 const paint=(cv,g,t,stops)=>{const ny=g.length,nx=g[0].length;cv.width=nx;cv.height=ny;const ctx=cv.getContext('2d');const im=ctx.createImageData(nx,ny);const C=stops.map(rgb);
@@ -539,11 +825,12 @@ const drift=()=>{
 };
 
 const spend=()=>{document.getElementById('spend').textContent=D.spend||''};
-
-const all=()=>{weak();tput();comps();prof();hist2d();lineHists()};
+document.getElementById('copyMG').addEventListener('click',ev=>{const b=ev.currentTarget;navigator.clipboard?.writeText(document.getElementById('preMG').textContent).then(()=>{b.textContent='Copied';setTimeout(()=>{b.textContent='Copy'},1500)},()=>{b.textContent='Copy failed'})});
+leg('lgHero',[[col('fft'),'BlockFFT, full box'],[col('mg'),'MG, full box'],[dashed(col('fft')),'BlockFFT, short box'],[dashed(col('mg')),'MG, short box']],true);
 leg('lgProf',RES.map(r=>[RC[r],RL[r]]),true);leg('lgRel',RES.map(r=>[RC[r],RL[r]]),true);leg('lgRatio',RES.map(r=>[RC[r],RL[r]]),true);
-tputTable();compTable();step();cost();ablate();acc();bins();maps();drift();spend();all();
-const ro=new ResizeObserver(all);ro.observe(document.getElementById('cWeak'));ro.observe(document.getElementById('cProf'));ro.observe(document.getElementById('cTput'));ro.observe(document.getElementById('cComp'));ro.observe(document.getElementById('cRel'));
+const all=()=>{hero();tpCharts();openChart();v2Charts();comps();prof();hist2d();lineHists()};
+for(const fn of [tpEff,relBars,compBars,accBars,coreTable,openTable,v2Table,cost,ablate,baBars,baTable,v2Acc,acc,shortAcc,bins,maps,drift,step,compTable,spend,all]){try{fn()}catch(e){console.error(fn.name,e)}}
+const ro=new ResizeObserver(all);for(const id of ['cHero','cTpFull','cOpen','cV2full','cComp','cProf','cRel'])ro.observe(document.getElementById(id));
 const mq=matchMedia('(prefers-color-scheme: dark)');mq.addEventListener('change',()=>{maps();hist2d()});
 new MutationObserver(()=>{maps();hist2d()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 }
