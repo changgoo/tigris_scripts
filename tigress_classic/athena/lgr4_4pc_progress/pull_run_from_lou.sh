@@ -2,8 +2,11 @@
 # Pull the whole LGR4 4 pc run from NAS Lou to another cluster (run it there, e.g. on stellar)
 # with rsync through NAS's sup proxy, and rebuild the run directory as it was on Athena:
 #   Lou out2/, rst/, out7/  -> one file at a time into DEST (JOBS rsyncs at a time)
-#   Lou bundles/*.tar       -> DEST/.lou_bundles/, then extracted into DEST (dumps-*.tar in
-#                              order, then run-*.tar in date order, so the newest wins)
+#   Lou bundles/*.tar       -> DEST/.lou_bundles/, then extracted into DEST: every
+#                              dumps-*.tar, and only the newest run-*.tar (each sync makes a
+#                              new one with the history files as they were then; the newest has
+#                              every file of the older ones). tar --keep-newer-files: a local
+#                              file newer than its copy in a tar (e.g. a longer history) is kept
 # Then the group gets rw on every file and rwx on every directory you own under DEST.
 # Safe to rerun: rsync skips complete files and resumes partial ones (--partial), and a tar is
 # extracted again only if it changed. Lou layout: see sync_to_lou.pbs. Files on Lou that are
@@ -87,10 +90,10 @@ rm -f "$work"
 # extract the bundles that are new or changed since their last extraction
 if ! skip bundles && [[ $DRY == 0 ]]; then
     for t in $(ls "$DEST"/.lou_bundles/dumps-*.tar 2>/dev/null | sort) \
-             $(ls "$DEST"/.lou_bundles/run-*.tar 2>/dev/null | sort); do
+             $(ls "$DEST"/.lou_bundles/run-*.tar 2>/dev/null | sort | tail -1); do
         stamp=$t.extracted
         if [[ -e $stamp && $stamp -nt $t ]]; then continue; fi
-        if tar -xf "$t" -C "$DEST" --no-same-owner; then
+        if tar -xf "$t" -C "$DEST" --no-same-owner --keep-newer-files; then
             touch "$stamp"; echo "$(date '+%F %T') extracted $(basename "$t")"
             [[ $KEEP_TARS == 0 ]] && rm -f "$t"
         else
