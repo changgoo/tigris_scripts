@@ -10,3 +10,6 @@ tigress_ncr/bench/logs/
 *.exe.*
 *.buildinfo.*
 tigress_ncr/report/ncr_prod_page/
+# PBS job output and error files (<jobname>.o<jobid>, <jobname>.e<jobid>)
+*.o[0-9][0-9][0-9]*
+*.e[0-9][0-9][0-9]*
