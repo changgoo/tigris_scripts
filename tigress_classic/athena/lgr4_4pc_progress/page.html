@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LGR4 4 pc on Athena</title>
+<meta name="claude:search" content="Progress monitor for a TIGRESS-classic LGR4 cosmic-ray MHD simulation at 4 pc resolution running on a supercomputer. Shows how far the run has reached against its end time, speed, cost in allocation units, the batch job segments, disk use against the quota, slices of density, temperature, field and cosmic-ray pressure, and history charts of the disk. A run dashboard in the style of a lab notebook status page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* VOICE work: a run monitor read by the person who launched it
+   IDEA the status board of an instrument run: where t is, how fast, what it costs, what it looks like
+   PICTURE the progress track with the finish estimate, then the slice viewer
+   COLOUR the 8 pc progress pages' palette: white panels, one blue for this run, ok/warn/bad pills
+   TYPE IBM Plex Sans + IBM Plex Mono for figures
+   LAYOUT status strip, setup beside segments, cost beside disk, slices, then small multiples; one column on phones */
+:root { --bg: #f6f7f9; --panel: #fff; --ink: #14171c; --ink-2: #4b525d; --ink-3: #6f7681;
+  --rule: #dfe3e8; --grid: #eceff3; --track: #e4e8ee; --run: #2a78d6; --soft: #eda100; --hard: #b42318;
+  --ok: #1f7a3a; --ok-bg: #e3f3e8; --warn: #8a5a00; --warn-bg: #fbf0d9; --bad: #b42318; --bad-bg: #fde7e5;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #121418; --panel: #1a1d22; --ink: #eef0f3; --ink-2: #b7bdc6; --ink-3: #959ca6;
+  --rule: #2c3138; --grid: #23272d; --track: #2a2f36; --run: #3987e5; --soft: #c98500; --hard: #f2877c;
+  --ok: #6fcf8e; --ok-bg: #173323; --warn: #e8b85c; --warn-bg: #3a2d12; --bad: #f2877c; --bad-bg: #3d1c19; color-scheme: dark; } }
+:root[data-theme="dark"] { --bg: #121418; --panel: #1a1d22; --ink: #eef0f3; --ink-2: #b7bdc6; --ink-3: #959ca6;
+  --rule: #2c3138; --grid: #23272d; --track: #2a2f36; --run: #3987e5; --soft: #c98500; --hard: #f2877c;
+  --ok: #6fcf8e; --ok-bg: #173323; --warn: #e8b85c; --warn-bg: #3a2d12; --bad: #f2877c; --bad-bg: #3d1c19; color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.5; overflow-x: clip; }
+.wrap { max-width: 1160px; margin: 0 auto; padding: 28px max(16px, env(safe-area-inset-right, 0px)) 56px max(16px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 24px; }
+h1 { font-size: 30px; font-weight: 600; margin: 0; letter-spacing: -0.02em; line-height: 1.1; text-wrap: balance; }
+h2 { font-size: 15px; font-weight: 600; color: var(--ink); margin: 0 0 12px; }
+.mono, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--ink-3); }
+header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; justify-content: space-between; }
+header .sub { color: var(--ink-2); margin-top: 6px; max-width: 72ch; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+.pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.pill.ok { color: var(--ok); background: var(--ok-bg); } .pill.warn { color: var(--warn); background: var(--warn-bg); } .pill.bad { color: var(--bad); background: var(--bad-bg); }
+.updated { font-size: 13px; color: var(--ink-3); text-align: right; }
+.panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 18px 20px; }
+.track { position: relative; height: 40px; margin: 8px 0 22px; }
+.track .bar { position: absolute; left: 0; right: 0; top: 14px; height: 12px; background: var(--track); border-radius: 6px; }
+.track .fill { position: absolute; left: 0; top: 14px; height: 12px; background: var(--run); border-radius: 6px; }
+.track .tick { position: absolute; top: 10px; width: 1px; height: 20px; background: var(--rule); }
+.track .tl { position: absolute; top: 34px; transform: translateX(-50%); font-family: var(--mono); font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.track .now { position: absolute; top: -6px; transform: translateX(-50%); font-family: var(--mono); font-size: 13px; color: var(--run); font-weight: 500; white-space: nowrap; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px 24px; margin: 0; }
+.stat dt { font-size: 13px; color: var(--ink-3); }
+.stat dd { margin: 2px 0 0; font-family: var(--mono); font-size: 21px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.stat dd small { font-size: 13px; color: var(--ink-3); }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 20px; }
+@media (max-width: 820px) { .two { grid-template-columns: minmax(0, 1fr); } }
+dl.cfg { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: 14px; }
+dl.cfg dt { color: var(--ink-3); } dl.cfg dd { margin: 0; overflow-wrap: anywhere; }
+.tablebox { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th { text-align: left; font-weight: 500; color: var(--ink-3); font-size: 13px; padding: 6px 10px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+td { padding: 7px 10px; border-bottom: 1px solid var(--grid); font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.r, th.r { text-align: right; } td.st { font-family: var(--sans); }
+.rows { display: flex; flex-direction: column; gap: 8px; }
+.row { display: grid; grid-template-columns: 11em minmax(0, 1fr) 6.5em; gap: 10px; align-items: center; font-size: 14px; }
+.row .b { height: 12px; background: var(--track); border-radius: 3px; position: relative; overflow: hidden; }
+.row .b i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--run); border-radius: 3px; }
+.row .v { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.quota { position: relative; height: 22px; background: var(--track); border-radius: 4px; margin: 4px 0 26px; }
+.quota i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--run); border-radius: 4px; }
+.quota .q { position: absolute; top: -4px; bottom: -4px; width: 2px; }
+.quota .ql { position: absolute; top: 28px; transform: translateX(-50%); font-size: 12px; white-space: nowrap; }
+.note { font-size: 13.5px; color: var(--ink-2); max-width: 80ch; margin: 10px 0 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
+@media (max-width: 420px) { .grid { grid-template-columns: minmax(0, 1fr); } .row { grid-template-columns: 8em minmax(0, 1fr) 5.5em; } }
+.chart { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 12px 6px; position: relative; }
+.chart h3 { margin: 0 4px 2px; font-size: 14px; font-weight: 600; } .chart .u { margin: 0 4px 6px; font-size: 13px; color: var(--ink-3); }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart svg text { font-family: var(--mono); font-size: 10.5px; fill: var(--ink-3); }
+.tip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 6px 9px; font-size: 12.5px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.12); white-space: nowrap; z-index: 2; font-family: var(--mono); }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; margin-bottom: 14px; }
+.seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; }
+.seg button { font: inherit; font-size: 14px; min-height: 36px; padding: 5px 14px; border: 0; background: var(--panel); color: var(--ink-2); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--rule); }
+.seg button[aria-pressed="true"] { background: var(--run); color: #fff; }
+select, .step { font: inherit; font-size: 15px; min-height: 36px; padding: 5px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel); color: var(--ink); }
+.step { cursor: pointer; } .step:disabled { opacity: 0.4; cursor: default; }
+.frame { aspect-ratio: 1298 / 512; overflow: hidden; border-radius: 4px; background: var(--track); }
+.frame img { width: 100%; height: auto; display: block; }
+.heads { display: grid; grid-template-columns: 512fr 6fr 256fr 6fr 256fr 6fr 256fr; font-size: 12.5px; color: var(--ink-3); margin-bottom: 6px; }
+.heads span { line-height: 1.3; }
+.cbar { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-3); }
+.cbar .ramp { display: block; width: 220px; max-width: 50vw; height: 10px; border-radius: 3px; }
+.cbar .ends { display: flex; justify-content: space-between; width: 220px; max-width: 50vw; font-family: var(--mono); }
+.empty { padding: 28px; text-align: center; color: var(--ink-3); background: var(--track); border-radius: 6px; }
+:focus-visible { outline: 2px solid var(--run); outline-offset: 2px; }
+.err { color: var(--bad); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1 id="title">LGR4 CRMHD 4 pc on Athena</h1>
+      <div class="sub" id="sub">TIGRESS-classic LGR4 with cosmic rays at 4 pc, branch tigress_cr_prod, continued from the stellarai-amd run’s t = 550 checkpoint on 24 Turin nodes.</div>
+    </div>
+    <div class="updated"><span id="status" class="pill warn">loading</span><div id="updated">&nbsp;</div></div>
+  </header>
+
+  <section class="panel" aria-labelledby="h-prog">
+    <h2 id="h-prog">Progress</h2>
+    <div class="track" id="track" aria-hidden="true"></div>
+    <dl class="stats" id="stats"></dl>
+  </section>
+
+  <section class="two">
+    <div class="panel">
+      <h2>Setup</h2>
+      <dl class="cfg">
+        <dt>Grid</dt><dd>256 × 256 × 3072 (±512 × ±512 × ±6144 pc), 6144 blocks of 32³, one per rank</dd>
+        <dt>Machine</dt><dd>NASA Athena, 24 Turin nodes × 256 ranks, GCC 14 + cray-mpich</dd>
+        <dt>Start</dt><dd>t = 550 checkpoint of the stellarai-amd 4 pc run, re-blocked from 64×64×32 (bitwise checked)</dd>
+        <dt>Options</dt><dd><span class="mono">shear_scheme = split</span>, <span class="mono">hll_speeds = zhao</span>, <span class="mono">ct_method = ctc</span>, <span class="mono">ct_energy_flux = true</span>, no dual energy</dd>
+        <dt>Outputs</dt><dd>hst 0.01, prim / parbin / zprof 1, uov 10, rst 5 (kept every 25, plus latest and final)</dd>
+        <dt>Code</dt><dd class="mono" id="code"></dd>
+        <dt>Run dir</dt><dd class="mono" id="rundir"></dd>
+      </dl>
+    </div>
+    <div class="panel">
+      <h2>Job segments</h2>
+      <div class="tablebox"><table id="segs"><thead><tr><th>Job</th><th>State</th><th class="r">t start</th><th class="r">t end</th><th class="r">Wall</th><th class="r">Rate /h</th><th class="r">SBU</th></tr></thead><tbody></tbody></table></div>
+      <p class="note">Each 72 h segment in the long queue resubmits itself at the wall-time limit. Rate is code time per wall hour, start-up included.</p>
+    </div>
+  </section>
+
+  <section class="two">
+    <div class="panel">
+      <h2>Cost per cycle, by task</h2>
+      <div class="rows" id="timers"></div>
+      <p class="note" id="tnote"></p>
+    </div>
+    <div class="panel">
+      <h2>Disk</h2>
+      <div class="quota" id="quota"></div>
+      <div class="rows" id="kinds"></div>
+      <p class="note" id="rst"></p>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="h-slc">
+    <h2 id="h-slc">Slices</h2>
+    <div class="controls">
+      <span><button type="button" class="step" id="slc-prev" aria-label="Earlier snapshot">←</button> <select id="slc-time" aria-label="Snapshot time"></select> <button type="button" class="step" id="slc-next" aria-label="Later snapshot">→</button></span>
+      <span class="seg" role="group" aria-label="Field" id="slc-field"></span>
+      <span class="cbar" id="slc-cbar"></span>
+    </div>
+    <div class="heads" id="slc-heads"></div>
+    <div id="slc-img"></div>
+    <p class="note" id="slc-note"></p>
+  </section>
+
+  <section class="panel" aria-labelledby="h-mov" id="movies">
+    <h2 id="h-mov">Movies</h2>
+    <div class="controls">
+      <span class="seg" role="group" aria-label="Movie field" id="mov-field"></span>
+      <span class="cbar" id="mov-cbar"></span>
+    </div>
+    <div class="heads" id="mov-heads"></div>
+    <div id="mov-img"></div>
+    <p class="note" id="mov-note"></p>
+    <h3 style="margin:22px 0 4px;font-size:16px">From TIGRESS-CR plot_slices.py</h3>
+    <p class="note" id="pp-note"></p>
+    <div id="pp-movies" style="display:grid;gap:18px"></div>
+  </section>
+
+  <section aria-labelledby="h-phys">
+    <h2 id="h-phys">Disk history</h2>
+    <div class="grid" id="phys"></div>
+  </section>
+
+  <section aria-labelledby="h-num">
+    <h2 id="h-num">Numerical health, per cell update</h2>
+    <div class="grid" id="num"></div>
+    <p class="note">Fractions of cell updates that needed first-order flux correction (gas or CR), a pressure floor or a density floor, and the mass added by floors and ceilings per unit time over the total gas mass. Log scale; a bin with none is not drawn.</p>
+  </section>
+  <p class="note muted">Time in code units (1 = 0.978 Myr). Energies in code units. Surface densities use 50 M☉ pc⁻² for the initial gas.</p>
+</div>
+
+<script>
+{
+const PHYS = [
+  { k: "Sgas", t: "Gas surface density", u: "Σgas [M☉ pc⁻²]" },
+  { k: "Ssfr", t: "Star formation rate", u: "ΣSFR, 10 Myr [M☉ kpc⁻² yr⁻¹]" },
+  { k: "outflow", t: "Net mass outflow", u: "through z = ±6 kpc [M☉ kpc⁻² yr⁻¹]" },
+  { k: "ME", t: "Magnetic energy", u: "code units" },
+  { k: "Ec", t: "Cosmic-ray energy", u: "code units" },
+  { k: "KE", t: "Kinetic energy", u: "code units" },
+  { k: "spc", t: "Wall time per cycle", u: "seconds, loop timers" },
+];
+const NUM = [
+  { k: "nfofc", t: "Gas first-order flux correction", u: "fraction of cell updates" },
+  { k: "nfofc_ec", t: "CR first-order flux correction", u: "fraction of cell updates" },
+  { k: "nbad_p", t: "Pressure floor", u: "fraction of cell updates" },
+  { k: "nbad_d", t: "Density floor", u: "fraction of cell updates" },
+  { k: "mceil", t: "Mass added (all)", u: "per unit time / gas mass" },
+  { k: "dm_floor", t: "Mass added by density floor", u: "per unit time / gas mass" },
+];
+const TLAB = { TimeIntegratorTaskList: "MHD + CR step", OpSplit: "Cooling, CR sources", SelfGravity: "Self-gravity", AssignNewParticleIDs: "Particle IDs", NewDt: "New dt", MassReturn: "Mass return", Userwork: "User work" };
+const FLD = { nH: ["n<sub>H</sub>", "cm⁻³"], T: ["T", "K"], Bx: ["B<sub>x</sub>", "μG"], Pc: ["P<sub>c</sub>/k", "K cm⁻³"] };
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (x, d = 3) => x == null || !isFinite(x) ? "–" : (Math.abs(x) >= 1e4 || (Math.abs(x) < 1e-2 && x !== 0)) ? x.toExponential(d - 1) : (+x.toPrecision(d)).toString();
+// binary units, as lfs quota -h prints them (the quota is 3 / 5 TiB)
+const gb = b => b == null ? "–" : b >= 2**40 ? (b / 2**40).toFixed(2) + " TiB" : (b / 2**30).toFixed(b >= 10 * 2**30 ? 0 : 1) + " GiB";
+const el = (tag, a = {}) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e; };
+let D = null, SLC = { t: null, f: "nH" };
+
+function niceTicks(lo, hi, n = 4) {
+  const span = hi - lo || Math.abs(hi) || 1, mag = 10 ** Math.floor(Math.log10(span / n));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => span / s <= n + 0.5);
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(+v.toPrecision(10));
+  return out;
+}
+
+function chart(host, spec, pts, log, T0, TL) {
+  const box = document.createElement("div"); box.className = "chart";
+  box.innerHTML = `<h3>${spec.t}</h3><div class="u">${spec.u}</div>`;
+  host.appendChild(box);
+  pts = pts.filter(p => p[1] != null && isFinite(p[1]) && (!log || p[1] > 0));
+  if (!pts.length) { box.insertAdjacentHTML("beforeend", `<div class="empty">No data yet</div>`); return; }
+  const W = 340, H = 190, L = 50, R = 10, T = 8, B = 24;
+  const ys = pts.map(p => p[1]); let lo = Math.min(...ys), hi = Math.max(...ys), ty;
+  if (log) { lo = Math.floor(Math.log10(lo)); hi = Math.ceil(Math.log10(hi)); if (hi === lo) hi = lo + 1; ty = []; for (let e = lo; e <= hi; e++) ty.push(e); }
+  else { const pad = (hi - lo) * 0.08 || Math.abs(hi) * 0.1 || 1; lo = lo >= 0 && lo - pad < 0 ? 0 : lo - pad; hi += pad; ty = niceTicks(lo, hi); lo = Math.min(lo, ty[0]); hi = Math.max(hi, ty[ty.length - 1]); }
+  const X = t => L + (t - T0) / (TL - T0) * (W - L - R);
+  const Y = v => T + (1 - ((log ? Math.log10(v) : v) - lo) / (hi - lo)) * (H - T - B);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${spec.t} versus time` });
+  ty.forEach(v => { const y = T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+    svg.appendChild(el("line", { x1: L, x2: W - R, y1: y, y2: y, stroke: css("--grid") }));
+    const tx = el("text", { x: L - 6, y: y + 3.5, "text-anchor": "end" }); tx.textContent = log ? `1e${v}` : fmt(v, 3); svg.appendChild(tx); });
+  for (let t = T0; t <= TL + 1e-9; t += (TL - T0) / 4) { const tx = el("text", { x: X(t), y: H - 6, "text-anchor": "middle" }); tx.textContent = Math.round(t); svg.appendChild(tx); }
+  svg.appendChild(el("line", { x1: L, x2: W - R, y1: H - B, y2: H - B, stroke: css("--rule") }));
+  svg.appendChild(el("path", { d: pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(""), fill: "none", stroke: css("--run"), "stroke-width": 2, "stroke-linejoin": "round" }));
+  const lp = pts[pts.length - 1]; svg.appendChild(el("circle", { cx: X(lp[0]), cy: Y(lp[1]), r: 3.5, fill: css("--run"), stroke: css("--panel"), "stroke-width": 2 }));
+  const cross = el("line", { y1: T, y2: H - B, stroke: css("--ink-3"), "stroke-dasharray": "2 2", visibility: "hidden" }); svg.appendChild(cross);
+  const hit = el("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent" }); svg.appendChild(hit);
+  box.appendChild(svg);
+  const tip = document.createElement("div"); tip.className = "tip"; tip.hidden = true; box.appendChild(tip);
+  hit.addEventListener("pointermove", ev => {
+    const r = svg.getBoundingClientRect(), t = T0 + ((ev.clientX - r.left) / r.width * W - L) / (W - L - R) * (TL - T0);
+    let best = pts[0]; for (const p of pts) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+    cross.setAttribute("x1", X(best[0])); cross.setAttribute("x2", X(best[0])); cross.setAttribute("visibility", "visible");
+    tip.textContent = `t = ${best[0].toFixed(2)}   ${fmt(best[1], 4)}`; tip.hidden = false;
+    const bx = box.getBoundingClientRect(); let left = ev.clientX - bx.left + 12; if (left + tip.offsetWidth > bx.width - 4) left = ev.clientX - bx.left - tip.offsetWidth - 12;
+    tip.style.left = Math.max(4, left) + "px"; tip.style.top = (ev.clientY - bx.top + 12) + "px";
+  });
+  hit.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); });
+}
+
+function render() {
+  const R = D.run, T0 = R.t0, TL = R.tlim, pct = t => Math.min(100, (t - T0) / (TL - T0) * 100);
+  const pill = document.getElementById("status");
+  pill.textContent = D.status; pill.className = "pill " + ({ running: "ok", finished: "ok", queued: "warn", held: "warn" }[D.status] || "bad");
+  const up = new Date(D.updated);
+  document.getElementById("updated").textContent = "Updated " + up.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  document.getElementById("code").textContent = `tigress_cr_prod @ ${R.commit || "?"}`;
+  document.getElementById("rundir").textContent = R.dir;
+  let h = `<div class="bar"></div><div class="fill" style="width:${pct(R.t).toFixed(2)}%"></div>`;
+  for (let t = T0; t <= TL + 1e-9; t += (TL - T0) / 4) h += `<div class="tick" style="left:${pct(t)}%"></div><div class="tl" style="left:${pct(t)}%">${Math.round(t)}</div>`;
+  h += `<div class="now" style="left:${Math.min(Math.max(pct(R.t), 4), 96)}%">t = ${R.t.toFixed(2)}</div>`;
+  document.getElementById("track").innerHTML = h;
+  const eta = D.eta_h ? new Date(up.getTime() + D.eta_h * 3.6e6) : null, S = D.sbu;
+  document.getElementById("stats").innerHTML = [
+    ["Time", `${R.t.toFixed(2)} <small>/ ${TL}</small>`],
+    ["Done", `${pct(R.t).toFixed(1)}<small> %</small>`],
+    ["Rate", D.rate ? `${D.rate.toFixed(2)} <small>per wall h</small>` : "–"],
+    ["Wall per cycle", D.timers ? `${D.timers.all.toFixed(3)} <small>s</small>` : "–"],
+    ["dt", R.dt ? R.dt.toExponential(2) : "–"],
+    ["Finish, compute only", eta ? eta.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "–"],
+    ["SBU used", `${Math.round(S.used).toLocaleString()}`],
+    ["SBU to finish", S.remaining != null ? `${Math.round(S.remaining).toLocaleString()}` : "–"],
+  ].map(([k, v]) => `<div class="stat"><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+
+  document.querySelector("#segs tbody").innerHTML = D.segments.slice().reverse().map(s => {
+    const st = { R: "running", Q: "queued", H: "held", F: s.exit === "0" ? "finished" : s.exit === "3" ? "wall limit" : `exit ${esc(s.exit)}` }[s.state] || esc(s.state);
+    return `<tr><td>${esc(s.job)}</td><td class="st">${st}</td><td class="r">${s.t0 != null ? s.t0.toFixed(2) : "–"}</td><td class="r">${s.t1 != null ? s.t1.toFixed(2) : "–"}</td><td class="r">${esc(s.elapsed || "–")}</td><td class="r">${s.rate ? s.rate.toFixed(2) : "–"}</td><td class="r">${s.sbu != null ? Math.round(s.sbu).toLocaleString() : "–"}</td></tr>`;
+  }).join("") || `<tr><td colspan="7" class="st muted">No jobs yet</td></tr>`;
+
+  const tm = D.timers, tb = document.getElementById("timers");
+  if (tm) {
+    const parts = Object.entries(tm.parts).filter(([, v]) => v > 1e-4).sort((a, b) => b[1] - a[1]), mx = tm.all;
+    tb.innerHTML = [["All", mx], ...parts].map(([k, v]) => `<div class="row"><span>${k === "All" ? "<b>Whole cycle</b>" : TLAB[k] || esc(k)}</span><span class="b"><i style="width:${(v / mx * 100).toFixed(1)}%"></i></span><span class="v">${v.toFixed(3)} s</span></div>`).join("");
+    document.getElementById("tnote").textContent = `Median over the last 2000 cycles of the rank-averaged loop timers. ${fmt(256 * 256 * 3072 / tm.all / 6144, 3)} zone-cycles per core-second.`;
+  } else tb.innerHTML = `<div class="empty">No timers yet</div>`;
+
+  const K = D.disk, q = document.getElementById("quota"), qp = b => Math.min(100, b / K.hard * 100);
+  q.innerHTML = K.used == null ? "" : `<i style="width:${qp(K.used).toFixed(1)}%"></i>` +
+    `<span class="q" style="left:${qp(K.soft)}%;background:var(--soft)"></span><span class="ql" style="left:${qp(K.soft)}%;color:var(--soft)">soft ${gb(K.soft)}</span>` +
+    `<span class="q" style="left:calc(100% - 2px);background:var(--hard)"></span><span class="ql" style="left:calc(100% - 30px);color:var(--hard)">hard ${gb(K.hard)}</span>`;
+  const kinds = Object.entries(K.kinds).filter(([, v]) => v.n), km = Math.max(1, ...kinds.map(([, v]) => v.bytes));
+  document.getElementById("kinds").innerHTML = `<div class="row"><span><b>Quota used</b></span><span class="b"><i style="width:${qp(K.used || 0)}%"></i></span><span class="v">${gb(K.used)}</span></div>` +
+    `<div class="row"><span>This run</span><span class="b"><i style="width:${qp(K.run || 0)}%"></i></span><span class="v">${gb(K.run)}</span></div>` +
+    kinds.map(([k, v]) => `<div class="row"><span>${k} <span class="muted">× ${v.n}</span></span><span class="b"><i style="width:${(v.bytes / km * 100).toFixed(1)}%;opacity:.55"></i></span><span class="v">${gb(v.bytes)}</span></div>`).join("");
+  const per = K.kinds.prim.n ? K.kinds.prim.bytes / K.kinds.prim.n : null, left = per ? (TL - R.t) * per : null;
+  document.getElementById("rst").textContent = `Restarts kept: ${K.rst.length ? K.rst.map(r => `${r[0].replace("TIGRESS.", "")} (t = ${r[1] ?? "?"})`).join(", ") : "none yet"}.` +
+    (left ? ` Prim dumps still to come to t = ${TL}: about ${gb(left)}.` : "");
+
+  const ser = D.series || {}, bin = D.bin, ph = document.getElementById("phys"), nm = document.getElementById("num");
+  document.getElementById("h-phys").textContent = `Disk history, ${bin}-unit averages`;
+  ph.innerHTML = ""; nm.innerHTML = "";
+  const P = k => (ser.t || []).map((t, i) => [t, ser[k] ? ser[k][i] : null]);
+  PHYS.forEach(p => chart(ph, p, p.k === "spc" ? (tm ? tm.series : []) : P(p.k), false, T0, TL));
+  NUM.forEach(p => chart(nm, p, P(p.k), true, T0, TL));
+}
+
+function renderSlices() {
+  const S = D.slices, sel = document.getElementById("slc-time"), img = document.getElementById("slc-img");
+  const fg = document.getElementById("slc-field");
+  fg.innerHTML = S.sprite.map(k => `<button type="button" data-f="${k}" aria-pressed="${k === SLC.f}">${FLD[k][0]}</button>`).join("");
+  fg.querySelectorAll("button").forEach(b => b.onclick = () => { SLC.f = b.dataset.f; fg.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); drawSlices(); });
+  const z = S.zcrop / 1000;
+  document.getElementById("slc-heads").innerHTML = `<span>Midplane z = 0<br>x →, y ↑ (±512 pc)</span><span></span><span>Inner x face<br>y →, z ↑ (±${z} kpc)</span><span></span><span>x = 0</span><span></span><span>Outer x face</span>`;
+  document.getElementById("slc-note").textContent = `Prim dumps every 5 time units and the latest. Inner and outer faces are the first and last cell columns in x (x = ∓510 pc); midplane and x = 0 average the two cells either side. Fixed colour scales, the same as the 8 pc progress pages.`;
+  if (!S.times.length) { sel.innerHTML = `<option>none yet</option>`; sel.disabled = true; img.innerHTML = `<div class="empty frame" style="display:grid;place-items:center">No prim dump yet: the first is written at t = 551</div>`; return; }
+  sel.disabled = false;
+  if (SLC.t == null || !S.times.includes(SLC.t)) SLC.t = S.times[S.times.length - 1];
+  const last = S.times[S.times.length - 1];
+  sel.innerHTML = S.times.slice().reverse().map(t => `<option value="${t}">t = ${t}${t === last ? " (latest)" : ""}</option>`).join("");
+  sel.value = SLC.t;
+  sel.onchange = () => { SLC.t = +sel.value; drawSlices(); };
+  const step = d => { const i = S.times.indexOf(SLC.t) + d; if (i >= 0 && i < S.times.length) { SLC.t = S.times[i]; sel.value = SLC.t; drawSlices(); } };
+  document.getElementById("slc-prev").onclick = () => step(-1);
+  document.getElementById("slc-next").onclick = () => step(1);
+  drawSlices();
+}
+function drawSlices() {
+  const S = D.slices; if (!S.times.length) return;
+  const f = S.fields[SLC.f], fi = S.sprite.indexOf(SLC.f), lab = FLD[SLC.f];
+  const lo = f.log ? `10<sup>${f.lo}</sup>` : `${f.lo}`, hi = f.log ? `10<sup>${f.hi}</sup>` : `+${f.hi}`;
+  document.getElementById("slc-cbar").innerHTML = `<span>${lab[0]} [${lab[1]}]</span><span><span class="ramp" style="background:linear-gradient(90deg,${f.stops.join(",")})"></span><span class="ends"><span>${lo}</span><span>${hi}</span></span></span>`;
+  const i = S.times.indexOf(SLC.t);
+  document.getElementById("slc-prev").disabled = i <= 0; document.getElementById("slc-next").disabled = i >= S.times.length - 1;
+  document.getElementById("slc-img").innerHTML = `<div class="frame"><img src="slices/t${String(SLC.t).padStart(4, "0")}.webp" style="transform:translateY(-${(100 * fi / S.sprite.length).toFixed(4)}%)" alt="Slices at t = ${SLC.t}"></div>`;
+}
+
+const MOV = { f: "nH" };
+function renderMovies() {
+  const M = D.movies, S = D.slices, host = document.getElementById("mov-img");
+  if (!M || !M.n) { host.innerHTML = `<div class="empty frame" style="display:grid;place-items:center">No movie yet</div>`; return; }
+  const fg = document.getElementById("mov-field");
+  fg.innerHTML = M.fields.map(k => `<button type="button" data-f="${k}" aria-pressed="${k === MOV.f}">${FLD[k][0]}</button>`).join("");
+  fg.querySelectorAll("button").forEach(b => b.onclick = () => { MOV.f = b.dataset.f; fg.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); drawMovie(); });
+  document.getElementById("mov-heads").innerHTML = document.getElementById("slc-heads").innerHTML;
+  const gap = M.gaps && M.gaps.length ? ` Frames missing before t = ${M.gaps.join(", ")}.` : "";
+  document.getElementById("mov-note").textContent = `Every prim dump from t = ${M.t0} to ${M.t1} (${M.n} frames, one per code time unit ≈ 0.98 Myr), ${M.fps} frames per second, looping; the same panels and colour scales as the slices above.${gap} Built ${M.built.replace("T", " ")}.`;
+  drawMovie();
+}
+function renderPP() {
+  const L = D.ppmovies || [], host = document.getElementById("pp-movies");
+  document.getElementById("pp-note").textContent = L.length
+    ? "The usual post-processing movies (15 frames per second, one frame per prim dump), as 1920 px wide web copies; the full-resolution movies and PNGs are in movies/ and the *_slices, *_snapshot folders of the run directory."
+    : "No post-processing movies yet.";
+  host.innerHTML = L.map(m => `<figure style="margin:0"><video src="${esc(m.file)}?u=${encodeURIComponent(m.updated)}" controls loop muted playsinline preload="metadata" style="width:100%;height:auto;display:block;border-radius:6px;background:#000"></video><figcaption class="note" style="margin-top:4px">${esc(m.title)} · updated ${esc(m.updated.replace("T", " "))} · ${(m.size / 1e6).toFixed(1)} MB</figcaption></figure>`).join("");
+}
+function drawMovie() {
+  const M = D.movies; if (!M || !M.n) return;
+  const f = D.slices.fields[MOV.f], lab = FLD[MOV.f];
+  const lo = f.log ? `10<sup>${f.lo}</sup>` : `${f.lo}`, hi = f.log ? `10<sup>${f.hi}</sup>` : `+${f.hi}`;
+  document.getElementById("mov-cbar").innerHTML = `<span>${lab[0]} [${lab[1]}]</span><span><span class="ramp" style="background:linear-gradient(90deg,${f.stops.join(",")})"></span><span class="ends"><span>${lo}</span><span>${hi}</span></span></span>`;
+  document.getElementById("mov-img").innerHTML = `<img src="movies/${MOV.f}.webp?n=${M.n}" style="width:100%;height:auto;display:block;border-radius:6px" alt="Movie of ${MOV.f} slices, t = ${M.t0} to ${M.t1}">`;
+}
+
+fetch("data.json", { cache: "no-store" }).then(r => r.json()).then(d => { D = d; render(); renderSlices(); renderMovies(); renderPP(); })
+  .catch(e => { document.getElementById("stats").innerHTML = `<p class="err">Could not load data.json (${esc(e.message)}).</p>`; });
+const redraw = () => { if (D) { render(); drawSlices(); drawMovie(); } };
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+const mo = new MutationObserver(redraw); mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+}
+</script>
+</body>
+</html>

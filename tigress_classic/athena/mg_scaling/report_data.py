@@ -6,6 +6,8 @@ usage: report_data.py RUNS_DIR OUT.json --timing JOB [JOB ...] --accuracy JOB
                       [--html report_template.html OUT.html] [--spend TEXT]
                       [--v2-timing JOB ...] [--v2-short-timing JOB ...]
                       [--v2-accuracy FILE ...] [--v2-commit TEXT]
+                      [--v3-timing JOB ...] [--v3-short-timing JOB ...] [--v3-accuracy FILE ...] [--v3-commit TEXT]
+                      [--v4-... as --v3-...]
 
 Timing: phase means are averaged over repeats; per-solve MG costs use 2 solves per cycle
 (the VL2 integrator solves gravity in both stages). Accuracy: rep 1, the first-cycle dump
@@ -14,6 +16,9 @@ Short box (z = +-1536, 192 ranks per node): timing as above plus the x3-face sta
 accuracy as scalar metrics from the accuracy_hist.pbs outputs (first-cycle dump only).
 v2: the same two sets rerun with a newer solver (AlexanderCMayer 75ad25926, x3-face root FFT
 spread over all ranks); --v2-accuracy takes the accuracy_hist.pbs outputs of both boxes.
+v3: both boxes rerun again with AlexanderCMayer d4d6dbc98 (face-rank inverse FFT spread over
+the face group, persistent face buffers).
+v4: AlexanderCMayer 6ac75b592 (x3 face potential evaluated at the face, no self-cell term).
 """
 import argparse
 import json
@@ -129,6 +134,13 @@ def short_accuracy(paths):
                 continue
             e = {k: a[k] for k in a if not isinstance(a[k], (list, dict))}
             e["sinks_only_ref"], e["sinks_only_test"] = a["sinks_only_ref"], a["sinks_only_test"]
+            # g difference relative to rms g, plane by plane, rms over the planes within
+            # 100 pc of the x3 faces (z holds interior planes only)
+            z, pg = a.get("z"), a.get("prof_g_rms_err")
+            if z and pg:
+                zf = max(abs(v) for v in z) + a["dx"]
+                pf = [p for v, p in zip(z, pg) if abs(v) > zf - 100]
+                e["g_rms_err_face"] = math.sqrt(sum(p * p for p in pf) / len(pf))
             best[key] = e
     return list(best.values())
 
@@ -187,6 +199,12 @@ def main():
     ap.add_argument("--v2-commit", default="")
     ap.add_argument("--v2-drop", nargs="+", default=[],
                     help="run names left out of the v2 means (disturbed repeats)")
+    for v in ("v3", "v4"):
+        ap.add_argument(f"--{v}-timing", nargs="+", default=[])
+        ap.add_argument(f"--{v}-short-timing", nargs="+", default=[])
+        ap.add_argument(f"--{v}-accuracy", nargs="+", default=[], type=Path)
+        ap.add_argument(f"--{v}-commit", default="")
+        ap.add_argument(f"--{v}-drop", nargs="+", default=[])
     a = ap.parse_args()
     data = {"timing": timing(a.runs, a.timing), "accuracy": accuracy(a.runs, a.accuracy),
             "spend": a.spend, "short": timing(a.runs, a.short_timing),
@@ -197,6 +215,12 @@ def main():
                       "dropped": a.v2_drop,
                       "acc": short_accuracy(a.v2_accuracy), "commit": a.v2_commit,
                       "jobs": a.v2_timing + a.v2_short_timing}
+    for v in ("v3", "v4"):
+        tj, sj, drop = getattr(a, f"{v}_timing"), getattr(a, f"{v}_short_timing"), getattr(a, f"{v}_drop")
+        if tj or sj:
+            data[v] = {"timing": timing(a.runs, tj, drop), "short": timing(a.runs, sj, drop),
+                       "dropped": drop, "acc": short_accuracy(getattr(a, f"{v}_accuracy")),
+                       "commit": getattr(a, f"{v}_commit"), "jobs": tj + sj}
     text = json.dumps(finite(data), separators=(",", ":"), allow_nan=False)
     a.out.write_text(text)
     print(f"wrote {a.out} ({a.out.stat().st_size / 1024:.0f} KB)")

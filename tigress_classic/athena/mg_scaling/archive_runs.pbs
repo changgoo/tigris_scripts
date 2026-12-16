@@ -1,0 +1,66 @@
+#!/bin/bash
+#PBS -N mg-archive-runs
+#PBS -q normal
+#PBS -W group_list=s2800
+#PBS -l select=1:ncpus=256:model=tur_ath
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#
+# Archive the run directories of some mg_scaling.pbs jobs to Lou, then remove them; the
+# checkpoints in rst/ are left alone (archive_data.pbs handles those).
+#   qsub -v "JOBS=287536 287604,NAME=d4d6dbc" archive_runs.pbs
+#   JOBS : mg_scaling.pbs / accuracy_hist.pbs job ids (required)
+#   NAME : tar name, runs-<NAME>.tar [the first job id]
+#   DRY  : 1 = list only
+# One tar of runs/*-<job>.r* (HDF5 rho/phi dumps, out.txt, loop-time files, particle csv),
+# runs/{timing,accuracy}-<job>*.json and the jobs' PBS logs in logs/ (moved there from the
+# script directory) -> $LOU/runs-<NAME>.tar plus a .list. Only when both shiftc transfers
+# end in state "done" are the run directories and the local tar removed. The json stay:
+# report_data.py reads runs/timing-*.json and runs/accuracy-*.json.
+set -uo pipefail
+BASE=${BASE:-/nobackup/ckim14/mg_scaling}
+LOU=${LOU:-lou:tigress_classic/mg_scaling}
+HERE=$HOME/tigris_scripts/tigress_classic/athena/mg_scaling
+JOBS=${JOBS:?set JOBS}
+read -ra J <<< "$JOBS"
+NAME=${NAME:-${J[0]}}
+DRY=${DRY:-0}
+LOG=$BASE/archive.log
+log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
+
+copy() {   # shiftc --wait; true only if the transfer ended in state "done"
+    local out rc id state
+    out=$(shiftc --wait "$@" 2>&1)
+    rc=$?
+    id=$(echo "$out" | sed -n 's/.*Shift id is \([0-9]*\).*/\1/p' | head -1)
+    echo "$out" | grep -v -E '^\s*$' | tail -5 >> "$LOG"
+    state=$( [ -n "$id" ] && shiftc --status 2>/dev/null \
+             | awk -F'|' -v id="$id" '$1+0 == id {gsub(/ /, "", $2); print $2; exit}')
+    log "shiftc id ${id:-?} exit $rc state ${state:-?}"
+    [[ $rc == 0 && $state == done ]]
+}
+
+cd "$BASE" || exit 1
+DIRS=() FILES=()
+for j in "${J[@]}"; do
+    for d in runs/*-"$j".r*; do [ -d "$d" ] && DIRS+=("$d"); done
+    for f in runs/timing-"$j"*.json runs/accuracy-"$j"*.json; do [ -f "$f" ] && FILES+=("$f"); done
+    for f in "$HERE"/*.o"$j"; do [ -f "$f" ] && mv "$f" logs/ && log "moved $(basename "$f") to logs/"; done
+    for f in logs/*.o"$j"; do [ -f "$f" ] && FILES+=("$f"); done
+done
+log "archive $NAME: jobs ${J[*]}: ${#DIRS[@]} run dirs ($(du -sch "${DIRS[@]}" 2>/dev/null | tail -1 | cut -f1)), ${#FILES[@]} files"
+(( ${#DIRS[@]} )) || { log "no run directories, nothing to do"; exit 1; }
+if [[ $DRY == 1 ]]; then printf '  %s\n' "${DIRS[@]}" "${FILES[@]}"; exit 0; fi
+
+TAR=$BASE/runs-$NAME.tar
+if tar -cf "$TAR" "${DIRS[@]}" "${FILES[@]}" 2>>"$LOG" && tar -tf "$TAR" > "$TAR.list"; then
+    log "wrote $TAR ($(stat -c %s "$TAR") B, $(wc -l < "$TAR.list") entries)"
+    if copy "$TAR" "$LOU/runs-$NAME.tar" && copy "$TAR.list" "$LOU/runs-$NAME.tar.list"; then
+        rm -rf "${DIRS[@]}" && rm -f "$TAR" "$TAR.list" && log "removed ${#DIRS[@]} run dirs and the local tar"
+    else
+        log "transfer not done, nothing removed (tar kept: $TAR)"
+    fi
+else
+    log "tar failed, nothing removed"
+fi
+lfs quota -h -u "$USER" /nobackupp17 | sed -n 3p
