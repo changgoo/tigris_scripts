@@ -12,6 +12,11 @@
 #SBATCH --mail-user=changgoo@princeton.edu
 #SBATCH --output=%x-%j.out
 #
+# SUPERSEDED (2026-12-17): these runs used ext_grav = force without the factor R0 in the
+# dark-matter force (tigris PR #451), so they had almost no dark-matter gravity. New R16 runs:
+#   MODEL=R16 PHYSICS=mhd TLIM=1650 sbatch -J R16-mhd8cp -N 6 -n 512 tigress_classic_8pc_cr_prod.slurm
+# This script still continues the old run (-r); a fresh start needs ALLOW_OLD_GRAVITY=1.
+#
 # Pure MHD, 8 pc, mortar production rerun of R16 from the original run
 # (8kpc_R16_mhd_duale-8pc-b10-...-icpx, c7d6d3579, remap + uct_hlld + dual energy) at t = 1150,
 # to t = 1600. Same scheme as tigress_classic_mhd_8pc_mortarprod.slurm (LGR4/R8): split shear
@@ -36,6 +41,10 @@
 # (R16 dumps need ~30-40 GB per task).
 
 STARTFLAG=$1
+if [[ $STARTFLAG != "-r" && -z $TEST && $ALLOW_OLD_GRAVITY != 1 ]]; then
+    echo "ERROR: superseded (no dark-matter gravity); use tigress_classic_8pc_cr_prod.slurm," \
+         "or set ALLOW_OLD_GRAVITY=1"; exit 1
+fi
 CC=${CC:-gcc}
 SUFFIX=${SUFFIX:-mortarprod}
 PHYSICS=mhd

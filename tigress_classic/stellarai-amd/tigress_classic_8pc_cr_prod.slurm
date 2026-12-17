@@ -19,6 +19,8 @@
 #     dual-energy restart, 1 MB restart header (d0403411b), particle receive order (62ece165f)
 #   + the CR loss rate and nonlinear Landau damping of the mortarprod runs (bdb61b10f)
 #   + bound-face-momentum (<time>/bound_face_momentum)
+#   + the dark-matter gravity of ext_grav = force with its factor R0 (5f5274607, PR #451; the
+#     mortarprod and original runs had essentially no dark-matter gravity)
 # Restart additions: tigress_cr_prod/athinput.<MODEL>_<PHYSICS> (options the original runs have
 # with another value) followed by tigress_cr_prod/athinput.new_options (options they lack:
 # shear_scheme, hll_speeds, fofc_ct_predict, ct_energy_flux, bound_face_momentum, ...), copied
