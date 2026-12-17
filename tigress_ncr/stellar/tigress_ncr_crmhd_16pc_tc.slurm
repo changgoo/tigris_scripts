@@ -21,12 +21,12 @@
 # athinput.tigress_ncr) and the 10-column cooling table of the ncr-cr-coupling branch.
 #
 # Runs the production input (athinput.tigress_ncr) at 16 pc in a box twice as tall as
-# the MHD run's, up to t = TLIM (code units; 100 for the start of the tall-box CRMHD run,
-# extended to 200 on 2026-12-06 and to 500 on 2026-12-09):
+# the MHD run's, up to t = TLIM (code units; 500):
 #   64x64x768 over 1024x1024x12288 pc (|z| <= 6144 pc), 32^3 blocks
 #   -> 2*2*24 = 96 blocks -> 96 ranks (1 block/rank) = 1 full node.
-# The t = 100 restart file is then refined to 8 pc with tigris_tools (every 32^3 block -> eight 32^3
-# blocks = the 768-block layout of tigress_ncr_crmhd_8pc_tc.slurm) and continued at 8 pc.
+# The t = 150 restart file is refined to 8 pc with tigris_tools refine-restart --refine 2
+# (every 32^3 block -> eight 32^3 blocks = the 768-block layout of
+# tigress_ncr_crmhd_8pc_tc.slurm) and continued at 8 pc in crmhd-ncr-8pc-t150 (TAG -t150).
 #
 # Toolchain: built by build_tigress.sh --machine=stellar --cc=<toolchain>; the
 # matching modules come from env.sh. The default is DEFAULT_TOOLCHAIN of env.sh, the
@@ -39,7 +39,7 @@
 #
 # Restart files: one every 10 code units (output4). At the start and end of every segment,
 # prune_rst deletes the numbered ones except those at multiples of RST_KEEP_DT (t = 50, 100,
-# ...; the time is read from the file header) and the newest; final.rst is never deleted. Files in subdirectories (e.g. t100/) are left alone.
+# ...; the time is read from the file header) and the newest; final.rst is never deleted. Files in subdirectories are left alone.
 #
 # Usage:
 #   sbatch tigress_ncr_crmhd_16pc_tc.slurm [-r] [TAG]
@@ -48,10 +48,10 @@
 #     TAG : suffix of the run-directory name
 #   env CC      : toolchain [default: DEFAULT_TOOLCHAIN of env.sh]
 #   env RUNBASE : parent of the run directory [default: /scratch/gpfs/$USER/tigress_ncr]
-#   env WORKTREE   : tigris worktree the exe was built from [default: ncr-prod-cr, i.e.
-#                    tigris-master 711168dec with the CR optimizations #400/#401, since 2026-12-09]
-#   env EXE_SUFFIX : --exe_suffix of the build [default: prod, i.e.
-#                    tigris_ncr_crmhd-fft-icpx-prod.exe; EXE_SUFFIX= for no suffix]
+#   env WORKTREE   : tigris worktree the exe was built from [default: ncr-prod-2612, i.e.
+#                    tigris-master 467ba8589 + vectorization/p2-cr-opacity + #451, since 2026-12-17]
+#   env EXE_SUFFIX : --exe_suffix of the build [default: prod2612, i.e.
+#                    tigris_ncr_crmhd-fft-icpx-prod2612.exe; EXE_SUFFIX= for no suffix]
 #   env STALL_MIN  : minutes without new Athena stdout before the step counts as hung; the
 #                    stack of every rank goes to stall_stacks.<jobid>/ in the run directory,
 #                    the step is killed and the job is not resubmitted [default: 30; 0 = off]
@@ -71,8 +71,8 @@ physics=crmhd
 grav=fft
 prob=tigress_ncr
 PID=TIGRESS_NCR
-WORKTREE=${WORKTREE:-ncr-prod-cr}
-EXE_SUFFIX=${EXE_SUFFIX-prod}
+WORKTREE=${WORKTREE:-ncr-prod-2612}
+EXE_SUFFIX=${EXE_SUFFIX-prod2612}
 SRCDIR=$HOME/tigris/.worktrees/$WORKTREE  # worktree the exe was built from (10-column cooling table)
 SCRIPTDIR=$HOME/tigris_scripts/$prob         # holds athinput.$prob
 SLURMDIR=$SCRIPTDIR/stellar            # holds the exe, env.sh and this script
@@ -87,7 +87,7 @@ EXE=tigris_ncr_${physics}-${grav}-${CC}${EXE_SUFFIX:+-$EXE_SUFFIX}.exe  # e.g. t
 EXEPATH=${SLURMDIR}/$EXE
 INPUT=${SCRIPTDIR}/athinput.${prob}
 
-# --- 16 pc, box height doubled, stop at t = 100 with a restart file every 10 ----
+# --- 16 pc, box height doubled, stop at t = TLIM with a restart file every 10 ---
 TLIM=${TLIM:-500}
 RST_DT=10
 RST_KEEP_DT=${RST_KEEP_DT:-50}

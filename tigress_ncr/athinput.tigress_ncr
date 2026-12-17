@@ -26,7 +26,7 @@ dcycle      = 0
 
 <output4>
 file_type = rst # Restart data dump
-dt        = 50  # time increment between outputs
+dt        = 10  # time increment between outputs (the scripts prune all but multiples of 50 and the newest)
 dcycle    = 0
 
 <output5>
@@ -57,7 +57,6 @@ ncycle_out       = 10     # interval for stdout summary info
 dt_diagnostics   = -1
 ncycle_out_timing = 100
 ops_task         = true   # required: NCR photochemistry runs in the ops task list
-cr_integrator    = rk1
 
 <mesh>
 nx1         = 64             # Number of zones in X1-direction
@@ -232,7 +231,6 @@ E_inj         = 1.0                # Energy injected in units of 10^51 ergs
 M_ej          = 10                 # Ejecta mass (star) in Msun
 fe_CR         = 0.1               # energy fraction in CR
 tdec_scr      = 0.04              # decay time of CR scalar in Myr
-tdec_rt       = 10
 iSN           = 1        # turn on supernovae
 iFUV          = 1
 pop_synth_file = Z014_GenevaV00.txt
@@ -242,7 +240,7 @@ mratio_thresh = 0.1      # mass ratio threshold for energy inejction mode
 iredist       = false    # redistribute if momentum feedback?
 write_rprof   = false
 vmax          = 5000     # maximum velocity by the feedback injection
-fbinary       = 0.0
+fbinary       = 0.7      # probability that a cluster SN launches a runaway secondary
 
 <cr>
 # Only used for the CRMHD milestone (configure with --cr=mg); ignored for MHD builds.
@@ -269,7 +267,6 @@ sigma                = 1e-25
 max_opacity          = 10000000000
 perp_to_par_diff     = 10
 obs_spectrum_slope   = -4.7
-cr_ops_task          = false
 
 <problem>
 Sigma_gas  = 12
@@ -278,7 +275,7 @@ Sigma_star = 42
 z_star     = 245
 rho_dm     = 0.0064
 R0         = 8
-beta0      = 10.0
+beta0      = 1.0
 beta_r     = 0.0
 
 turb_flag  = 1
@@ -292,4 +289,4 @@ nlow       = 1     # cut-off wavenumber at low-k
 nhigh      = 8     # cut-off wavenumber at high-k
 expo       = 2.0   # power-law exponent
 f_shear    = 0.5   # the ratio of the shear component
-rseed      = 1     # >= 0: one seed on every rank, so the perturbation and initial particles are reproducible (-1: random per meshblock, duplicate initial particle ids)
+rseed      = 1     # >= 0: deterministic, so the perturbation and the initial clusters are reproducible (-1: a random seed per run)

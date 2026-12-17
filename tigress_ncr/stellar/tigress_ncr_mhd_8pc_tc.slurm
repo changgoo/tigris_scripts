@@ -28,6 +28,11 @@
 # Long production run: chains itself via restart when it stops on the walltime
 # soft limit (athena exit code 3).
 #
+# Restart files: one every 10 code units (output4 of athinput.tigress_ncr). At the start and
+# end of every segment, prune_rst deletes the numbered ones except those at multiples of
+# RST_KEEP_DT (t = 50, 100, ...; the time is read from the file header) and the newest;
+# final.rst is never deleted. Files in subdirectories are left alone.
+#
 # Usage:
 #   sbatch tigress_ncr_mhd_8pc_tc.slurm [-r] [TAG]
 #     -r  : restart from $PID.final.rst in the run directory, or, if there is none,
@@ -35,21 +40,28 @@
 #     TAG : suffix of the run-directory name
 #   env CC      : toolchain [default: DEFAULT_TOOLCHAIN of env.sh]
 #   env RUNBASE : parent of the run directory [default: /scratch/gpfs/$USER/tigress_ncr]
-#   env WORKTREE   : tigris worktree the exe was built from [default: ncr-prod]
-#   env EXE_SUFFIX : --exe_suffix of the build [default: prod, i.e.
-#                    tigris_ncr_mhd-fft-icpx-prod.exe; EXE_SUFFIX= for no suffix]
+#   env WORKTREE   : tigris worktree the exe was built from [default: ncr-prod-2612, i.e.
+#                    tigris-master 467ba8589 + vectorization/p2-cr-opacity + #451, since 2026-12-17]
+#   env EXE_SUFFIX : --exe_suffix of the build [default: prod2612, i.e.
+#                    tigris_ncr_mhd-fft-icpx-prod2612.exe; EXE_SUFFIX= for no suffix]
 #   env STALL_MIN  : minutes without new Athena stdout before the step counts as hung; the
 #                    stack of every rank goes to stall_stacks.<jobid>/ in the run directory,
 #                    the step is killed and the job is not resubmitted [default: 30; 0 = off]
 #   env RESUBMIT   : 0 runs a single segment: no resubmission on the walltime exit [default: 1]
 #   env ATH_WALL   : Athena's walltime soft limit (-t) [default: 23:30:00]
 #   env EXTRA_PARAMS : more runtime parameters, appended on a fresh start
+#   env RST_KEEP_DT: keep the numbered restart files at multiples of this time [default: 50]
 #   env I_MPI_COLL_INTRANODE : Intel MPI only (CC=icpx-impi; Open MPI ignores it): collectives
 #                    inside a node, shm or pt2pt [default:
 #                    pt2pt; the shm path is the suspect of the 4-node collective hangs of
 #                    2026-12-03/04, which the single-node CRMHD run never had]
 #   Debug test (the stellar-debug QOS takes jobs of <= 30 min):
 #     RESUBMIT=0 ATH_WALL=00:15:00 sbatch --time=00:30:00 <this script> "" -dbg
+#   Companion run with mass return (run directory mhd-ncr-8pc-mret; the job name and, on a
+#   fresh start, the parameters; the resubmitted segments inherit SBATCH_JOB_NAME and read
+#   the parameters from the restart file):
+#     SBATCH_JOB_NAME=mhd-ncr-mret EXTRA_PARAMS="particle1/fgas=0.9 particle1/r_return=200" \
+#         sbatch <this script> "" -mret
 
 STARTFLAG=$1
 TAG=$2
@@ -59,8 +71,8 @@ physics=mhd
 grav=fft
 prob=tigress_ncr
 PID=TIGRESS_NCR
-WORKTREE=${WORKTREE:-ncr-prod}
-EXE_SUFFIX=${EXE_SUFFIX-prod}
+WORKTREE=${WORKTREE:-ncr-prod-2612}
+EXE_SUFFIX=${EXE_SUFFIX-prod2612}
 SRCDIR=$HOME/tigris/.worktrees/$WORKTREE  # worktree the exe was built from (10-column cooling table)
 SCRIPTDIR=$HOME/tigris_scripts/$prob         # holds athinput.$prob
 SLURMDIR=$SCRIPTDIR/stellar            # holds the exe, env.sh and this script
@@ -101,6 +113,7 @@ params="job/problem_id=$PID job/output_timing=true $HIRES \
         ray_tracing/rayt_sparse=true ray_tracing/dist_xy_max=2048 ray_tracing/eps_extinct=1.e-8 \
         photchem_ncr/coolftn_file=$COOL_TBL feedback/pop_synth_file=$POPSYNTH_TBL $EXTRA_PARAMS"
 ATH_WALL=${ATH_WALL:-23:30:00}
+RST_KEEP_DT=${RST_KEEP_DT:-50}
 
 echo "RUNDIR = $RUNDIR"
 echo "EXE    = $EXEPATH"
@@ -184,6 +197,35 @@ watch_stall () {
     done
 }
 
+# Delete the numbered restart files except those at multiples of RST_KEEP_DT and the newest;
+# final.rst is kept. The time of a file comes from its header: a numbered restart file
+# stores the next_time of the *next* dump, so its own time is next_time - dt. (Its number
+# does not give the time: a restart from a final.rst written exactly at an output time
+# skips that time, so 00010 of this run is at t = 110.)
+rst_time () {
+    head -c 300000 "$1" | strings | awk '
+        /^<output/ {blk=1; rst=0; nt=""; dt=""; next}
+        /^</       {blk=0}
+        blk && /^file_type/ && $3=="rst" {rst=1}
+        blk && /^next_time/ {nt=$3}
+        blk && /^dt/        {dt=$3}
+        rst && nt!="" && dt!="" {printf "%.6f\n", nt-dt; exit}'
+}
+prune_rst () {
+    local newest f t
+    newest=$(ls -1 $PID.[0-9]*.rst 2>/dev/null | sort | tail -1)
+    for f in $PID.[0-9]*.rst; do
+        [ -f "$f" ] && [ "$f" != "$newest" ] || continue
+        t=$(rst_time "$f")
+        [ -n "$t" ] || { echo "prune_rst: no time in $f; kept"; continue; }
+        awk -v t="$t" -v k="$RST_KEEP_DT" 'BEGIN{r=t-k*int(t/k+0.5); exit !(r<1e-6 && r>-1e-6)}' \
+            && continue
+        echo "prune_rst: deleting $f (t = $t)"
+        rm -f "$f"
+    done
+}
+prune_rst
+
 RSTINPUT=$PID.final.rst
 if [[ $STARTFLAG == "-r" && ! -f "$RSTINPUT" ]]; then
     RSTINPUT=$(ls -1 $PID.[0-9]*.rst 2>/dev/null | sort | tail -1)
@@ -225,6 +267,7 @@ EXITCODE=$?
 [ -n "$WATCH_PID" ] && kill "$WATCH_PID" 2>/dev/null
 echo "EXITCODE = $EXITCODE"
 set +o pipefail
+prune_rst
 
 # Athena exits with code 3 when it stops on the walltime soft limit (-t): resubmit.
 if [[ $EXITCODE -eq 3 && ${RESUBMIT:-1} == 0 ]]; then
@@ -232,7 +275,7 @@ if [[ $EXITCODE -eq 3 && ${RESUBMIT:-1} == 0 ]]; then
 elif [[ $EXITCODE -eq 3 ]]; then
     echo "Resubmitting"
     cd "$SLURMDIR"
-    CC=$CC RUNBASE=$RUNBASE WORKTREE=$WORKTREE EXE_SUFFIX=$EXE_SUFFIX ATH_WALL=$ATH_WALL \
+    CC=$CC RUNBASE=$RUNBASE WORKTREE=$WORKTREE EXE_SUFFIX=$EXE_SUFFIX ATH_WALL=$ATH_WALL RST_KEEP_DT=$RST_KEEP_DT \
         I_MPI_COLL_INTRANODE=$I_MPI_COLL_INTRANODE sbatch "$SCRIPT" -r "$TAG"
 fi
 
