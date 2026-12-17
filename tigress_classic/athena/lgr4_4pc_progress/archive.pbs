@@ -1,0 +1,19 @@
+#!/bin/bash
+#PBS -N lgr4-archive
+#PBS -q normal
+#PBS -W group_list=s2800
+#PBS -l select=1:ncpus=256:model=tur_ath
+#PBS -l walltime=04:00:00
+#PBS -j oe
+#
+# Archive the post-processed prim dumps of the LGR4 4 pc run to Lou and remove them from
+# /nobackup (archive_dumps.sh: only dumps whose plot_slices products all exist; removed only
+# after shiftc --wait ends in state "done"). One node, as the transfer runs on it (about
+# 1 TB per hour); submitted by postproc.pbs once its products and sprites are made.
+#   qsub archive.pbs                        # RUNDIR, KEEP, DRY through -v
+set -uo pipefail
+RUNDIR=${RUNDIR:-/nobackup/ckim14/tigress_classic/LGR4-crmhd-4pc-crprod-t550}
+HERE=/home1/ckim14/tigris_scripts/tigress_classic/athena/lgr4_4pc_progress
+"$HERE/archive_dumps.sh" "$RUNDIR"
+echo "archive_dumps exit $?"
+lfs quota -h -u "$USER" /nobackupp17 | sed -n 3p

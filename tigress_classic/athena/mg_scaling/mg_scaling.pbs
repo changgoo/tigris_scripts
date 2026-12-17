@@ -1,0 +1,274 @@
+#!/bin/bash
+#PBS -N mg-scaling
+#PBS -q devel
+#PBS -W group_list=s2800
+#PBS -l select=24:ncpus=256:mpiprocs=256:model=tur_ath
+#PBS -l place=scatter:excl:group=cabinet
+#PBS -l walltime=01:00:00
+#PBS -j oe
+#
+# Self-gravity weak-scaling test, BlockFFT vs the native shear-periodic multigrid, on the
+# LGR4 CRMHD production state (4 pc restart at t = 565, coarsened to 8 and 16 pc by
+# coarsen_LGR4_crmhd.pbs), 32^3 meshblocks, one meshblock per rank:
+#   16 pc   64x64x768    96 ranks   1 node  (96 ranks on the node: 6 per CCD)
+#    8 pc 128x128x1536  768 ranks   3 nodes (256 per node)
+#    4 pc 256x256x3072 6144 ranks  24 nodes (256 per node)
+# and the short box (BOX=z1536, z = -1536..1536, make_short_rst.pbs) at PPN=192 ranks per node:
+#    8 pc 128x128x384   192 ranks   1 node
+#    4 pc 256x256x768  1536 ranks   8 nodes
+#    2 pc 512x512x1536 12288 ranks 64 nodes
+# All executables come from one source tree (build.sh): tigris_crmhd-{blockfft,mg,fft}-gcc-mgscale.
+# Each run restarts the checkpoint for NCYC cycles with job/output_timing and
+# time/ncycle_out_timing=10; ../../../tigress_ncr/bench/parse_loop_time.py reduces the
+# timing file (first, partial window skipped: it holds the start-up and, for MG, the first
+# solve from zero with niteration_init V-cycles) to one line in results.txt
+# (s_cycle, and grav = SelfGravity, as rank-mean/slowest-rank seconds per cycle).
+#
+# Solvers: fft (BlockFFT, as in production), mg (native multigrid, MG_ITER V-cycles per solve)
+# and mgconv (the same multigrid converged to stall, threshold = 0: the accuracy reference
+# that separates the discretisation difference from the iteration error of mg). afft: Athena's
+# own FFT solver (--grav=fft, FFTGravityDriver, grav_bc = disk as for BlockFFT), as a second
+# FFT reference.
+# Runs that fit side by side in the job's nodes run at the same time (see the loop below).
+#
+# Network: FI_CXI_RX_MATCH_MODE=hybrid for every run (default here; the 4 pc mg run of job
+# 285683 died in its set-up with "LE exhaustion during flow control,
+# FI_CXI_RX_MATCH_MODE=[hybrid|software] is required"; hybrid did not change timings at 512
+# ranks in the 2026-10 Athena benchmark). It is recorded in results.txt as opts.
+#
+# Accuracy (MG vs FFT): every run also writes rho and phi (HDF5, single precision) at the end
+# of its first cycle (identical density in both runs; MG's first solve has niteration_init
+# V-cycles from zero) and every 50 cycles (MGI warm starts; the density of the two runs
+# drifts apart slowly, which the comparison reports too): TIGRESS.acc1.00000.athdf (first
+# cycle) and TIGRESS.acc.NNNNN.athdf (at multiples of 50 in ncycle). Outputs
+# run inside the loop timer "All": the analysis drops the windows that hold them (the gravity
+# timer has no output work, as output_gasonly_potential=false).
+#
+# Gravity options of every run: output_gasonly_potential=false (no extra solve before
+# outputs), solve_grav_hyperbolic_dt=false (the checkpoint has true for both).
+# MG runs add a <gravity> block (written below into athinput.add) with MG_ITER as its V-cycle
+# control (threshold or niteration, required) and mg_exact_coarsest=$MG_EXACT.
+#
+# Usage (options through -v):
+#   qsub mg_scaling.pbs          # all: 16/8/4 pc; fft, mg (niteration=2) and mgconv
+#   start-up test, 16 pc only (1 node): qsub -l select=1:ncpus=256:mpiprocs=256:model=tur_ath \
+#       -l walltime=00:30:00 -v RES=16pc,NCYC=60 mg_scaling.pbs
+#   RES       : resolutions to run [16pc 8pc 4pc]
+#   SOLVERS   : any of fft mg mgconv afft, and the timing-only ablations mgnoex mgdir mgper
+#               mgplain (see run_one) [fft mg mgconv]
+#   NCYC      : cycles per run [100]
+#   REPEATS   : runs per (resolution, solver) [1]
+#   MG_ITER   : "niteration=<n>" or "threshold=<eps>" (0: converge to stall) [niteration=2]
+#   MG_EXACT  : <gravity>/mg_exact_coarsest [true]
+#   SHOW_DEFECT: <gravity>/show_defect, one line per solve in out.txt [true; the fixed-count
+#              solve computes the defect norm anyway]
+#   KEEP_RST  : 1 = keep TIGRESS.final.rst (written at the end of every run)
+#   BOX       : checkpoint set: "" = the full box (z = +-6144: LGR4_crmhd-<res>-mb32.t565.rst),
+#               z1536 = the short box from make_short_rst.pbs (8/4/2 pc,
+#               LGR4_crmhd-<res>-z1536-mb32.t565.rst). Runs are named <res>[-<BOX>]-<solver>.
+#   PPN       : MPI ranks per node [256]. Each resolution uses blocks/PPN nodes; ranks are
+#               spread evenly over the 16 CCDs (cpu_bind in env.sh). Runs that fit together
+#               in the job's nodes run at the same time, smallest first.
+#   ACC_PAIRS : ref:test pairs for analyze_accuracy.py, e.g. "fft:afft" [fft:mg fft:mgconv mgconv:mg]
+#   ACCURACY  : 1 = run analyze_accuracy.py at the end [1]; 0 for big jobs (accuracy_hist.pbs
+#               does it on one node afterwards)
+#
+# Short-box set (192 ranks per node: 8 pc 1 node, 4 pc 8 nodes, 2 pc 64 nodes):
+#   qsub -l select=64:ncpus=256:mpiprocs=192:model=tur_ath \
+#        -v BOX=z1536,PPN=192,RES="8pc 4pc 2pc",ACCURACY=0 mg_scaling.pbs
+#   FI_CXI_RX_MATCH_MODE: libfabric CXI receive matching [hybrid]
+#   EXCLUDE   : nodes not to use, comma-separated short names (request extra nodes)
+#   EXE_TAG   : executable suffix, tigris_crmhd-<grav>-gcc-<EXE_TAG>.exe [mgscale]
+
+RES=${RES:-16pc 8pc 4pc}
+SOLVERS=${SOLVERS:-fft mg mgconv}
+NCYC=${NCYC:-100}
+REPEATS=${REPEATS:-1}
+MG_ITER=${MG_ITER:-niteration=2}
+MG_EXACT=${MG_EXACT:-true}
+SHOW_DEFECT=${SHOW_DEFECT:-true}
+BOX=${BOX:-}
+PPN=${PPN:-256}
+ACCURACY=${ACCURACY:-1}
+CC=gcc
+EXE_TAG=${EXE_TAG:-mgscale}
+PID=TIGRESS
+
+HERE=$HOME/tigris_scripts/tigress_classic/athena/mg_scaling
+PBSDIR=$HOME/tigris_scripts/tigress_classic/athena
+BENCHDIR=$HOME/tigris_scripts/tigress_ncr/bench
+TBLDIR=$HOME/tigris/.worktrees/cr_prod-native-mg/inputs/tables
+RSTDIR=/nobackup/$USER/mg_scaling/rst
+RUNBASE=/nobackup/$USER/mg_scaling/runs
+RESULTS=$HERE/results.txt
+JOBID=${PBS_JOBID%%.*}
+PY=/usr/bin/python3   # the system python: env.sh drops ~/myenv from PATH
+
+if [[ " $SOLVERS " == *" mg "* && -z $MG_ITER ]]; then
+    echo "ERROR: set MG_ITER (threshold=<eps> or niteration=<n>) for the mg runs"; exit 1
+fi
+case $MG_ITER in ""|threshold=*|niteration=*) ;; *) echo "ERROR: bad MG_ITER $MG_ITER"; exit 1 ;; esac
+
+type module > /dev/null 2>&1 || source /opt/cray/pe/modules/3.2.11.7/init/bash
+source "$PBSDIR/env.sh"
+load_toolchain "$CC" || exit 1
+export OMP_NUM_THREADS=1 FI_PROVIDER=cxi FI_CXI_RX_MATCH_MODE=${FI_CXI_RX_MATCH_MODE:-hybrid}
+# EXCLUDE: nodes to leave unused (comma-separated short names, e.g. x1001c4s4b0n1); request
+# that many extra nodes. The BlockFFT runs of 2026-12-13 failed on x1001c0s4b0n1 and
+# x1001c4s4b0n1 (signal 11/9, xpmem_attach errors, corrupted first cycle) and nowhere else.
+mapfile -t NODES < <(sort -u "$PBS_NODEFILE" | grep -v -E "^(${EXCLUDE//,/|})\\." 2>/dev/null \
+    || sort -u "$PBS_NODEFILE")
+[ -n "${EXCLUDE:-}" ] && echo "EXCLUDE=$EXCLUDE: ${#NODES[@]} of $(sort -u "$PBS_NODEFILE" | wc -l) nodes used"
+echo "$(date) job $JOBID: ${#NODES[@]} nodes: ${NODES[*]}"
+echo "RES=$RES BOX=$BOX PPN=$PPN SOLVERS=$SOLVERS NCYC=$NCYC REPEATS=$REPEATS MG_ITER=$MG_ITER" \
+     "MG_EXACT=$MG_EXACT" \
+     "FI_CXI_RX_MATCH_MODE=$FI_CXI_RX_MATCH_MODE"
+
+# rst_header <file>: nblocks ncycle time
+rst_header() {
+    $PY -c "
+import struct, sys
+b = open(sys.argv[1], 'rb').read(1 << 20)
+p = b.index(b'\n', b.index(b'<par_end>')) + 1
+print(struct.unpack('i', b[p:p + 4])[0], struct.unpack('i', b[p + 136:p + 140])[0],
+      repr(struct.unpack('d', b[p + 120:p + 128])[0]))" "$1"
+}
+
+# the t = 565 checkpoint, else the newest of another time (the full-box 4 pc one is the
+# production restart at t = 575 since the t = 565 file was removed; the header gives t)
+rst_of() {
+    local f="$RSTDIR/LGR4_crmhd-$1${BOX:+-$BOX}-mb32.t565.rst"
+    [ -f "$f" ] || f=$(ls -t "$RSTDIR/LGR4_crmhd-$1${BOX:+-$BOX}-mb32".t*.rst 2>/dev/null | head -1)
+    echo "${f:-$RSTDIR/LGR4_crmhd-$1${BOX:+-$BOX}-mb32.t565.rst}"
+}
+
+# run_one <res> <solver> <rep> <first node index> <nodes>
+run_one() {
+    local res=$1 solver=$2 rep=$3 n0=$4 nn=$5
+    local rst=$(rst_of "$res")
+    local grav
+    case $solver in fft) grav=blockfft ;; afft) grav=fft ;; *) grav=mg ;; esac
+    local exe=tigris_crmhd-$grav-$CC-$EXE_TAG.exe
+    local name=$res${BOX:+-$BOX}-$solver-$JOBID.r$rep
+    local rundir=$RUNBASE/$name
+    [ -f "$rst" ] || { echo "$name: missing $rst"; return; }
+    [ -x "$PBSDIR/$exe" ] || { echo "$name: missing $PBSDIR/$exe (build.sh)"; return; }
+    local nb ncyc0 t0
+    read -r nb ncyc0 t0 < <(rst_header "$rst")
+    local ppn=$(( (nb + nn - 1) / nn ))
+    (( nb % nn == 0 && ppn <= 256 && ppn % 16 == 0 )) ||
+        { echo "$name: $nb ranks do not fit $nn nodes in multiples of 16"; return; }
+    local hosts=$(IFS=,; echo "${NODES[*]:$n0:$nn}")
+    mkdir -p "$rundir" && cd "$rundir" || return
+    cp "$PBSDIR/$exe" "$PBSDIR/${exe%.exe}.buildinfo" .
+    cp "$TBLDIR/tigress_coolftn.txt" "$TBLDIR/Z014_GenevaV00.txt" .
+    local params="time/nlim=$((ncyc0 + NCYC)) time/ncycle_out_timing=10 job/output_timing=true"
+    params+=" gravity/output_gasonly_potential=false gravity/solve_grav_hyperbolic_dt=false"
+    params+=" restart/strict_restart=false"
+    # rho and phi for the accuracy comparison. At a restart ParameterInput::ForwardNextTime
+    # needs dt in every output block, and the Outputs constructor refuses dt > 0 together
+    # with dcycle:
+    #   output8 (TIGRESS.acc.NNNNN): dcycle = 50, dt = -1 (no time trigger);
+    #   output9 (TIGRESS.acc1.00000): end of the first cycle. A block without next_time gets
+    #     one rounded down below the start time, so it writes at the first MakeOutputs, and
+    #     dt = 1e10 keeps it from writing again. (A next_time given here would be pushed dt
+    #     further by ForwardNextTime.)
+    cat > athinput.add <<EOF
+<output8>
+file_type = hdf5
+variable  = d,phi
+id        = acc
+xdmf      = 0
+dt        = -1
+dcycle    = 50
+<output9>
+file_type = hdf5
+variable  = d,phi
+id        = acc1
+xdmf      = 0
+dt        = 1e10
+EOF
+    local inputs="-i athinput.add"   # athena reads one -i file: the MG block is appended
+    local iter=$([ "$solver" == mgconv ] && echo threshold=0 || echo "$MG_ITER")
+    # timing-only ablations of mg (wrong boundaries for this problem; not for accuracy):
+    #   mgnoex  mg_exact_coarsest=false
+    #   mgdir   x3 faces phi = 0 (zerofixed) instead of the root-grid FFT faces
+    #   mgper   x1 periodic instead of the native shear-periodic seam
+    #   mgplain both mgdir and mgper: the stock periodic/Dirichlet multigrid
+    local exact=$MG_EXACT x1bc=shear_periodic x3bc=user faces=true
+    case $solver in
+        mgnoex) exact=false ;;
+        mgdir) x3bc=zerofixed; faces=false ;;
+        mgper) x1bc=periodic ;;
+        mgplain) x1bc=periodic; x3bc=zerofixed; faces=false ;;
+    esac
+    if [[ $solver == mg* ]]; then
+        cat >> athinput.add <<EOF
+<gravity>
+mgmode            = MGI
+${iter%%=*} = ${iter#*=}
+mg_exact_coarsest = $exact
+show_defect       = $SHOW_DEFECT
+ix1_bc            = $x1bc
+ox1_bc            = $x1bc
+ix2_bc            = periodic
+ox2_bc            = periodic
+ix3_bc            = $x3bc
+ox3_bc            = $x3bc
+mg_fft_faces      = $faces
+EOF
+    fi
+    local launch="$MPI_LAUNCH --hosts $hosts -n $nb --ppn $ppn --cpu-bind $(cpu_bind "$ppn")"
+    {
+        echo "run $name: $rst (t = $t0, cycle $ncyc0), $nb ranks on $nn nodes ($hosts)"
+        echo "exe=$exe ($(sed -n 's/^commit: *//p' "${exe%.exe}.buildinfo"))"
+        echo "params=$params $inputs"
+        echo "launch=$launch"
+    } > run.txt
+    local T0=$(date +%s)
+    $launch "./$exe" -r "$rst" $inputs -t 00:40:00 $params 1> out.txt 2> err.txt
+    local rc=$? T1=$(date +%s)
+    $PY "$BENCHDIR/parse_loop_time.py" $PID.loop_time.txt \
+        machine=athena res=$res${BOX:+-$BOX} solver=$solver nranks=$nb nodes=$nn job=$JOBID.r$rep rc=$rc \
+        job_wall=$((T1 - T0)) \
+        opts="rx=$FI_CXI_RX_MATCH_MODE$([[ $solver == mg* ]] && echo " $iter exact=$exact x1=$x1bc x3=$x3bc")" > summary.txt
+    cat summary.txt >> "$RESULTS"
+    # athena can stop on a fatal error with exit code 0: no timing file means it failed
+    local status=ok
+    [[ $rc -ne 0 || ! -s $PID.loop_time.txt ]] && status="FAILED ($(grep -m1 -h 'FATAL ERROR' -A1 out.txt err.txt | tail -1))"
+    echo "$(date +%T) $name rc=$rc wall=$((T1 - T0))s $status $(grep -oE '(s_cycle|grav)=[^ ]*' summary.txt | tr '\n' ' ')"
+    [ "${KEEP_RST:-0}" == "1" ] || rm -f $PID.final.rst
+    rm -f "./$exe"
+}
+
+# Runs are packed onto the job's nodes in order (resolutions as listed in RES, smallest first):
+# a run starts on the next free nodes, and when it does not fit, the running ones are waited
+# for. The full-box default (16/8/4 pc at 256 per node, 24 nodes) runs 16 and 8 pc together,
+# then the 4 pc runs one after the other.
+for rep in $(seq 1 "$REPEATS"); do
+    next=0
+    for res in $RES; do
+        rst=$(rst_of "$res")
+        [ -f "$rst" ] || { echo "$res: missing $rst"; continue; }
+        read -r nb _ _ < <(rst_header "$rst")
+        nn=$(( (nb + PPN - 1) / PPN ))
+        if (( nn > ${#NODES[@]} )); then echo "$res needs $nn nodes at $PPN per node"; continue; fi
+        for solver in $SOLVERS; do
+            if (( next + nn > ${#NODES[@]} )); then wait; next=0; fi
+            run_one "$res" "$solver" "$rep" "$next" "$nn" &
+            next=$((next + nn))
+        done
+    done
+    wait
+done
+echo "$(date) runs done"
+
+# Analysis on this node: timing (loop phases, task lists, MG V-cycles) and MG vs FFT accuracy
+APY=/home1/ckim14/myenv/bin/python
+export OMP_NUM_THREADS=16
+$APY "$HERE/analyze_timing.py" "$RUNBASE" "$JOBID" --out "$RUNBASE/timing-$JOBID.json"
+if [[ $ACCURACY == 1 && ( " $SOLVERS " == *" fft "* || " $SOLVERS " == *" mgconv "* ) ]]; then
+    $APY "$HERE/analyze_accuracy.py" "$RUNBASE" "$JOBID" --out "$RUNBASE/accuracy-$JOBID.json" \
+        ${ACC_PAIRS:+--pairs $ACC_PAIRS}
+fi
+echo "$(date) done"

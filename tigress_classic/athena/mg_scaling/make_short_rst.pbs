@@ -1,0 +1,57 @@
+#!/bin/bash
+#PBS -N mg-short-rst
+#PBS -q normal
+#PBS -W group_list=s2800
+#PBS -l select=1:ncpus=256:model=tur_ath
+#PBS -l walltime=02:00:00
+#PBS -j oe
+#
+# Short-box checkpoints for the second weak-scaling set (192 ranks per node): the LGR4 CRMHD
+# 4 pc production restart at t = 565 (256x256x3072, z = -6144..6144, 32^3 blocks) cut to
+# z = -1536..1536 with refine-restart --crop-x3, then coarsened to 8 pc and refined to 2 pc:
+#    8 pc 128x128x384     192 blocks   1 node  at 192 ranks per node
+#    4 pc 256x256x768    1536 blocks   8 nodes
+#    2 pc 512x512x1536  12288 blocks  64 nodes
+# Gas, CRs, fields and particles above |z| = 1536 are dropped. verify_coarsen.py checks
+# the integrals of all three against the source slab, the particles and div B.
+# Needs tigris_tools with --crop-x3 (branch crop-restart).
+#   qsub make_short_rst.pbs
+#   qsub -v ONLY=2pc make_short_rst.pbs    # only the 2 pc file, refined from the 4 pc one
+
+set -euo pipefail
+RSTDIR=/nobackup/ckim14/mg_scaling/rst
+SRC=$RSTDIR/LGR4_crmhd-4pc-mb32.t565.rst
+Z=1536
+dst() { echo "$RSTDIR/LGR4_crmhd-$1-z$Z-mb32.t565.rst"; }
+HERE=$HOME/tigris_scripts/tigress_classic/athena/mg_scaling
+export PYTHONUNBUFFERED=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+PY=/home1/ckim14/myenv/bin
+RR="/usr/bin/time -v $PY/refine-restart --block-size 32,32,32 --verify -v"
+
+date
+git -C "$HOME/tigris_tools" log -1 --format='tigris_tools %h %s'
+git -C "$HOME/tigris_tools" status --short
+if [[ ${ONLY:-} == 2pc ]]; then
+    [[ -e $(dst 2pc) ]] && { echo "ERROR: $(dst 2pc) exists"; exit 1; }
+    [[ -e $(dst 4pc) ]] || { echo "ERROR: no $(dst 4pc)"; exit 1; }
+    $RR --refine 2 "$(dst 4pc)" "$(dst 2pc)" > "$RSTDIR/refine-2pc-z$Z.log" 2>&1
+    date
+    tail -n 25 "$RSTDIR"/refine-2pc-z$Z.log | grep -E "==>|blocks=|Elapsed|Maximum resident|Exit status"
+    ls -l "$RSTDIR"
+    $PY/python "$HERE/verify_coarsen.py" --x3=-$Z,$Z "$(dst 4pc)" "$(dst 2pc)"
+    date
+    exit 0
+fi
+for res in 8pc 4pc 2pc; do
+    [[ -e $(dst $res) ]] && { echo "ERROR: $(dst $res) exists"; exit 1; }
+done
+$RR --crop-x3=-$Z,$Z "$SRC" "$(dst 4pc)" > "$RSTDIR/crop-4pc-z$Z.log" 2>&1
+date
+$RR --coarsen 2 "$(dst 4pc)" "$(dst 8pc)" > "$RSTDIR/coarsen-8pc-z$Z.log" 2>&1 &
+$RR --refine 2 "$(dst 4pc)" "$(dst 2pc)" > "$RSTDIR/refine-2pc-z$Z.log" 2>&1 &
+wait
+date
+tail -n 25 "$RSTDIR"/*-z$Z.log | grep -E "==>|blocks=|Elapsed|Maximum resident|Exit status"
+ls -l "$RSTDIR"
+$PY/python "$HERE/verify_coarsen.py" --x3=-$Z,$Z "$SRC" "$(dst 4pc)" "$(dst 8pc)" "$(dst 2pc)"
+date

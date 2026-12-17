@@ -1,0 +1,122 @@
+#!/bin/bash
+#PBS -N lgr4-sync
+#PBS -q normal
+#PBS -W group_list=s2800
+#PBS -l select=1:ncpus=256:model=tur_ath
+#PBS -l walltime=06:00:00
+#PBS -j oe
+#
+# Copy the LGR4 4 pc run directory to Lou, next to the prim dumps archive.pbs put in out2/,
+# with few files: Lou's file quota (250k soft) is nearly used up. Layout on Lou:
+#   $LOU/$NAME/out2/     TIGRESS.out2.NNNNN.athdf[.xdmf]   (archive.pbs, not this job)
+#   $LOU/$NAME/rst/      TIGRESS.NNNNN.rst, TIGRESS.final.rst   (one file each)
+#   $LOU/$NAME/out7/     TIGRESS.out7.NNNNN.athdf[.xdmf]   (one file each)
+#   $LOU/$NAME/bundles/  dumps-FFFFF-LLLLL.tar: every per-dump file of dumps FIRST..LAST
+#                        (zprofs, parbin, the post-processing products in the subdirectories)
+#                        run-YYYYMMDD-HHMM.tar: every other file (histories, particle csv,
+#                        inputs, logs, movies, executable); a new one each time
+#                        each with a .list (tar -tv)
+# The tars are made on /nobackup ($STAGE), copied with shiftc --wait (checksums verified) and
+# removed here after the copy ends in state "done". Nothing is removed from the run directory.
+# Rerun after later segments: rst/ and out7/ are synced (only new or changed files go), the
+# next dump bundle starts after the last one recorded in the log, and a new run-*.tar is made.
+#   qsub sync_to_lou.pbs                     # RUNDIR, FIRST, LAST, DRY through -v
+#   FIRST, LAST: dump range of the bundle [after the last bundle .. the last dump archive.pbs
+#                moved to Lou]; an empty range makes no dump bundle
+# Log: $RUNDIR/sync_to_lou.log
+set -uo pipefail
+RUNDIR=${RUNDIR:-/nobackup/ckim14/tigress_classic/LGR4-crmhd-4pc-crprod-t550}
+NAME=$(basename "$RUNDIR")
+LOU=${LOU:-lou:tigress_classic}/$NAME
+STAGE=${STAGE:-/nobackup/$USER/tmp/lou_sync_$NAME}
+LOG=$RUNDIR/sync_to_lou.log
+log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
+cd "$RUNDIR" || exit 1
+
+# dump range: after the last bundle, up to the last dump archived to Lou
+lastb=$(sed -n 's/.* bundled dumps [0-9]*\.\.\([0-9]*\)$/\1/p' "$LOG" 2>/dev/null | tail -1)
+lasta=$(sed -n 's/.*archive: removed .*\.\.\([0-9]*\))$/\1/p' archive.log 2>/dev/null | tail -1)
+FIRST=$((10#${FIRST:-$(( ${lastb:-550} + 1 ))}))
+LAST=$((10#${LAST:-${lasta:-0}}))
+STAMP=$(date +%Y%m%d-%H%M)
+
+# classify the files: rst, out7, the dump bundle, the run bundle (prim dumps never)
+mkdir -p "$STAGE" || exit 1
+/usr/bin/python3 - "$FIRST" "$LAST" "$STAGE" <<'EOF'
+import os, re, sys, time
+first, last, stage = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+num = re.compile(r"(?:^|[._])(\d{4,5})(?=[._])")
+lists = {k: [] for k in ("rst", "out7", "dumps", "run")}
+young = time.time() - 1800          # a restart still being written is left for the next sync
+for root, dirs, files in os.walk("."):
+    dirs[:] = [d for d in dirs if not d.startswith(".")]
+    for f in files:
+        p = os.path.normpath(os.path.join(root, f))
+        if root == "." and re.match(r"TIGRESS\.out2\.\d+\.athdf", f):
+            continue
+        if root == "." and f.endswith(".rst"):
+            if os.path.getmtime(p) < young:
+                lists["rst"].append(p)
+            continue
+        if root == "." and f.startswith("TIGRESS.out7."):
+            lists["out7"].append(p)
+            continue
+        m = num.search(f)
+        if m:
+            if first <= int(m.group(1)) <= last:
+                lists["dumps"].append(p)
+            # numbered files outside the range: an earlier bundle has them, or a later one will
+        else:
+            lists["run"].append(p)
+for k, v in lists.items():
+    open(f"{stage}/{k}.lst", "w").write("".join(x + "\n" for x in sorted(v)))
+    print(f"{k}: {len(v)} files")
+EOF
+(( $? == 0 )) || { log "sync: classification failed"; exit 1; }
+log "sync: $RUNDIR -> $LOU; dump bundle range $FIRST..$LAST;" \
+    "$(for k in rst out7 dumps run; do printf '%s %s, ' "$k" "$(wc -l < "$STAGE/$k.lst")"; done)"
+if [[ ${DRY:-0} == 1 ]]; then log "sync: DRY=1, lists in $STAGE"; exit 0; fi
+
+# into DEST SRC...: one shiftc --wait --sync transfer into the Lou directory DEST; the first
+# file goes to an explicit path so that -d creates DEST. True only if it ends "done".
+into() {
+    local dest=$1 out more rc=0 id state; shift
+    (( $# )) || return 0
+    out=$(shiftc --wait -d --sync "$1" "$dest/$(basename "$1")" 2>&1) || rc=1
+    if (( $# > 1 )); then more=$(shiftc --wait --sync "${@:2}" "$dest/" 2>&1) || rc=1; out+=$'\n'$more; fi
+    echo "$out" | grep -v -E '^\s*$' | tail -6 >> "$LOG"
+    for id in $(echo "$out" | sed -n 's/.*Shift id is \([0-9]*\).*/\1/p'); do
+        state=$(shiftc --status 2>/dev/null \
+                | awk -F'|' -v id="$id" '$1+0 == id {gsub(/ /, "", $2); print $2; exit}')
+        log "sync: $dest: shiftc id $id state ${state:-?}"
+        [[ $state == done ]] || return 1
+    done
+    return $rc
+}
+
+ok=1
+bundle() {   # bundle NAME LIST: tar of the files in LIST (paths relative to RUNDIR) and its index
+    local tarf=$STAGE/$1.tar
+    tar -cf "$tarf" -T "$2"
+    (( $? <= 1 )) || { log "sync: tar $1 failed"; return 1; }   # 1: a file changed while read
+    tar -tvf "$tarf" > "$tarf.list" || return 1
+    log "sync: made $1.tar ($(stat -c %s "$tarf") B, $(wc -l < "$tarf.list") entries)"
+}
+mapfile -t R < "$STAGE/rst.lst"; mapfile -t O < "$STAGE/out7.lst"
+into "$LOU/rst" "${R[@]}" || ok=0
+into "$LOU/out7" "${O[@]}" || ok=0
+
+B=()
+if (( FIRST <= LAST )) && [[ -s $STAGE/dumps.lst ]]; then
+    DN=$(printf 'dumps-%05d-%05d' "$FIRST" "$LAST")
+    bundle "$DN" "$STAGE/dumps.lst" && B+=("$STAGE/$DN.tar" "$STAGE/$DN.tar.list") || ok=0
+fi
+bundle "run-$STAMP" "$STAGE/run.lst" && B+=("$STAGE/run-$STAMP.tar" "$STAGE/run-$STAMP.tar.list") || ok=0
+if into "$LOU/bundles" "${B[@]}"; then
+    [[ -n ${DN:-} && " ${B[*]} " == *" $STAGE/$DN.tar "* ]] && log "sync: bundled dumps $FIRST..$LAST"
+    rm -f "${B[@]}"
+else
+    ok=0
+fi
+rm -f "$STAGE"/*.lst; rmdir "$STAGE" 2>/dev/null
+if (( ok )); then log "sync: done"; else log "sync: NOT complete (tars kept in $STAGE)"; exit 1; fi

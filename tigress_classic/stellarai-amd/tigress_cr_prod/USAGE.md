@@ -13,11 +13,13 @@ Repository `~/tigris`, worktree `~/tigris/.worktrees/tigress_cr_prod`. It is bui
 | `prod-extra-fixes` | sink merge across the shear boundary (`973466b68`), restart of a build without dual energy from a dual-energy restart (`551910f97`), 1 MB restart header (`d0403411b`), particles received in a fixed neighbor order (particle part of `62ece165f`) |
 | `bdb61b10f` (only on this branch) | CR loss rate and nonlinear Landau damping as in the mortarprod runs (see below) |
 | `bound-face-momentum` (`3cbbb7af9`, `9d79f9f89`) | `<time>/bound_face_momentum`: PLM/PPM face momenta kept monotone in the cell momenta, i.e. between the momenta of the cell and its neighbor across each face, and equal to the cell's at a local extremum (#416) |
+| `5f5274607` (PR #451, cherry-picked from `979f87a01`) | the dark-matter force of `ext_grav = force` with its factor R0: `ExternalGravity` used z/R0 where KO17 Eq. 6 has z, so the force was 1/R0 (R0 in pc) of the intended one |
 
 ### What differs from the mortarprod runs
 
 The mortarprod runs were built from `c949d0632` (CRMHD) and `1ea410118` (MHD).
 
+- **Gravity:** the dark-matter gravity is on. The mortarprod runs and the original runs they restart from used `ext_grav = force` without the factor R0 and had almost none (the external gravity was 1.1-1.4x too weak below 1 kpc and up to 1.4x, 2.2x and 6.1x too weak at the top of the LGR4, R8 and R16 boxes). Runs started from their checkpoints first adjust to the stronger gravity; discard the first ~100-200 code time units.
 - **The same as the mortarprod runs:** the CR loss rate, the nonlinear Landau damping, the sink merge across the shear boundary, and restarts from dual-energy checkpoints.
 - **Switched on by the input** (`athinput.new_options`):
   - FOFC tests the field of the CT update (`fofc_ct_predict`);

@@ -1,0 +1,39 @@
+#!/bin/bash
+#PBS -N mg-coarsen
+#PBS -q devel
+#PBS -W group_list=s2800
+#PBS -l select=1:ncpus=256:model=tur_ath
+#PBS -l walltime=01:00:00
+#PBS -j oe
+#
+# Weak-scaling checkpoints for the self-gravity test (FFT vs native multigrid): the LGR4
+# CRMHD 4 pc production restart at t = 565 (job 284677, TIGRESS.00027.rst, 256x256x3072,
+# 32^3 blocks; hard-linked into $RSTDIR so the run's purge cannot remove it), coarsened to
+# 8 pc (128x128x1536, 768 blocks) and 16 pc (64x64x768, 96 blocks), both with 32^3 blocks.
+# Needs tigris_tools with refine-restart --coarsen (branch coarsen-restart, 95c9fef).
+# verify_coarsen.py then checks the volume integrals, the particles and div B.
+#   qsub coarsen_LGR4_crmhd.pbs
+
+set -euo pipefail
+RSTDIR=/nobackup/ckim14/mg_scaling/rst
+SRC=$RSTDIR/LGR4_crmhd-4pc-mb32.t565.rst
+HERE=$HOME/tigris_scripts/tigress_classic/athena/mg_scaling
+export PYTHONUNBUFFERED=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+PY=/home1/ckim14/myenv/bin
+
+date
+git -C "$HOME/tigris_tools" log -1 --format='tigris_tools %h %s'
+for spec in 2:8pc 4:16pc; do
+    f=${spec%%:*}; res=${spec#*:}
+    dst=$RSTDIR/LGR4_crmhd-$res-mb32.t565.rst
+    [[ -e $dst ]] && { echo "ERROR: $dst exists"; exit 1; }
+    /usr/bin/time -v $PY/refine-restart --coarsen "$f" --block-size 32,32,32 --verify -v \
+        "$SRC" "$dst" > "$RSTDIR/coarsen-$res.log" 2>&1 &
+done
+wait
+date
+tail -n 25 "$RSTDIR"/coarsen-*.log | grep -E "==>|blocks=|Elapsed|Maximum resident|Exit status"
+ls -l "$RSTDIR"
+$PY/python "$HERE/verify_coarsen.py" "$SRC" "$RSTDIR/LGR4_crmhd-8pc-mb32.t565.rst" \
+    "$RSTDIR/LGR4_crmhd-16pc-mb32.t565.rst"
+date

@@ -1,0 +1,16 @@
+#!/bin/bash
+#PBS -N lgr4-frames
+#PBS -q normal
+#PBS -W group_list=s2800
+#PBS -l select=1:ncpus=256:model=tur_ath
+#PBS -l walltime=01:00:00
+#PBS -j oe
+#
+# Slice sprites of every LGR4 4 pc prim dump not rendered yet, then the per-field movies
+# (make_progress.py --render). Afterwards, on the login node: python make_progress.py, publish
+# OUT (pending.json lists the new files), python make_progress.py --mark-published.
+#   qsub render_frames.pbs
+set -euo pipefail
+cd /home1/ckim14/tigris_scripts/tigress_classic/athena/lgr4_4pc_progress
+/usr/bin/time -v /home1/ckim14/myenv/bin/python make_progress.py --render 2>&1 \
+    | grep -vE "^\s+(Average|Socket|Signals|Swaps|File system|Page size|Exit status|Minor|Major|Volun|Invol|Percent|System time|User time)"

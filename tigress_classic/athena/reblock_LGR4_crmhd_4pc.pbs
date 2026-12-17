@@ -1,0 +1,35 @@
+#!/bin/bash
+#PBS -N reblock-4pc
+#PBS -q normal
+#PBS -W group_list=s2800
+#PBS -l select=1:ncpus=256:model=tur_ath
+#PBS -l walltime=04:00:00
+#PBS -j oe
+#PBS -m abe
+#PBS -M changgoo@princeton.edu
+#
+# Re-block the LGR4 CRMHD 4 pc checkpoint at t = 550 (stellarai-amd run LGR4-crmhd-4pc-t450,
+# TIGRESS.final.rst: 1536 blocks of 64x64x32) to 32^3 meshblocks (6144 blocks), for
+# tigress_classic_LGR4_crmhd_4pc_cr_prod.pbs on 24 full Athena nodes (BlockFFT: 1 block/rank).
+# Needs tigris_tools with --refine 1 (re-blocking only; local change of 2026-12-10).
+# The mesh is unchanged (refinement factor 1); tigris_tools refine-restart streams one block
+# at a time, moves the particles to their new blocks and keeps the shared PRNG streams.
+#   qsub reblock_LGR4_crmhd_4pc.pbs
+# verify_reblock.py then checks the output against the source, block by block.
+
+set -euo pipefail
+SRC=/nobackup/ckim14/tigress_classic/TIGRESS.final.rst
+DST=/nobackup/ckim14/tigress_classic_sync/rst/LGR4_crmhd-4pc-mb32x32x32.t550.rst
+export PYTHONUNBUFFERED=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+
+[[ -e $DST ]] && { echo "ERROR: $DST exists"; exit 1; }
+mkdir -p "$(dirname "$DST")"
+date
+/usr/bin/time -v /home1/ckim14/myenv/bin/refine-restart --refine 1 --block-size 32,32,32 \
+    --verify -v "$SRC" "$DST"
+date
+ls -l "$SRC" "$DST"
+# every output block must be a bitwise copy of its region of the source block
+/usr/bin/time -v /home1/ckim14/myenv/bin/python "$HOME/tigris_scripts/tigress_classic/athena/verify_reblock.py" \
+    "$SRC" "$DST"
+date

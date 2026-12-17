@@ -3,7 +3,7 @@
 #
 # Build script for the TIGRESS-classic problem generator (src/pgen/tigress_classic.cpp).
 #
-# Machines with a <machine>/env.sh next to this script (stellar, tiger, stellarai-amd) use
+# Machines with a <machine>/env.sh next to this script (stellar, tiger, stellarai-amd, athena) use
 # the machine-env contract of ../tigress_ncr/bench/BENCHMARK_SPEC.md; their env.sh reuses
 # the toolchains and flags benchmarked for TIGRESS-NCR:
 #   --cc=<toolchain> selects a module stack from env.sh (--cc=all builds each in turn;
@@ -41,7 +41,7 @@ SRCDIR_OVERRIDE=""
 usage() {
     echo -e "${RED}Usage: $0 --machine=<machine> [options]${NC}"
     echo -e "${YELLOW}Options:${NC}"
-    echo -e "  --machine=<name>    Target machine (stellar|stellarai-amd|tiger|anvil) [default: stellar]"
+    echo -e "  --machine=<name>    Target machine (stellar|stellarai-amd|tiger|athena|anvil) [default: stellar]"
     echo -e "  --physics=<name>    Physics option (hydro|mhd|crmhd|*_duale|*_duals) [default: hydro]"
     echo -e "  --grav=<name>       Gravity solver (fft|blockfft|none) [default: fft]"
     echo -e "  --build=<0|1|2>     0=normal, 1=debug, 2=no clean [default: 0]"
@@ -220,6 +220,8 @@ fi
 if [ -n "$FULL_CXXFLAGS" ]; then
     sed -i "s|^CXXFLAGS := .*|CXXFLAGS := ${FULL_CXXFLAGS} -I${HDF5_INC}|" Makefile
     echo -e "${GREEN}CXXFLAGS := ${FULL_CXXFLAGS} -I${HDF5_INC}${NC}"
+    # MPI_CXX (env.sh): the MPI compiler wrapper when it is not mpicxx (Cray PE: CC)
+    [ -n "$MPI_CXX" ] && sed -i "s|^CXX := mpicxx|CXX := ${MPI_CXX}|" Makefile
 fi
 
 echo -e  "${GREEN}Building Athena++ ${NC}"
@@ -240,7 +242,7 @@ echo -e  "${GREEN}Executable copied to $EXE${NC}"
     echo "dirty:     $(git -C "$SRCDIR" status --porcelain --untracked-files=no | wc -l) modified files"
     echo "configure: $PHY_OPTIONS ${CFLAG_OPTIONS[*]}"
     echo "flags:     ${FULL_CXXFLAGS:+$([ -n "$CXXFLAGS_OVERRIDE" ] && echo "--cxxflags override" || echo "TC_CXXFLAGS from env.sh")}"
-    echo "CXX:       $(sed -n 's/^CXX := //p' "$SRCDIR/Makefile") -> $( (mpicxx --showme 2>/dev/null || mpicxx -show 2>/dev/null) | awk '{print $1}')"
+    echo "CXX:       $(sed -n 's/^CXX := //p' "$SRCDIR/Makefile") -> $(if [ -n "$MPI_CXX" ]; then $MPI_CXX --version 2>/dev/null | head -1; else (mpicxx --showme 2>/dev/null || mpicxx -show 2>/dev/null) | awk '{print $1}'; fi)"
     sed -n 's/^CXXFLAGS := /CXXFLAGS:  /p; s/^LDFLAGS := /LDFLAGS:   /p' "$SRCDIR/Makefile"
     echo "modules:   $(module -t list 2>&1 | grep -v ':$' | tr '\n' ' ')"
 } > "${EXE%.exe}.buildinfo"
