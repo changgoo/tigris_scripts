@@ -11,3 +11,4 @@ tigress_ncr/bench/logs/
 *.buildinfo.*
 tigress_ncr/report/ncr_prod_page/
 tigress_ncr/report/ncr_classic_compare/
+tigress_ncr/report/mhd_test_compare/
