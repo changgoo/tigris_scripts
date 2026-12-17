@@ -24,6 +24,7 @@
 #
 # Compiler flags: TC_CXXFLAGS is the COMPLETE flag set (optimization, arch, LTO/IPO, math
 # mode, -std); build_tigress.sh writes it over configure.py's preset flags.
+# -std=c++17 since 2026-12-17 (tigris-master made C++17 the configure default in #437).
 #
 # Notes
 # - Slurm routes jobs by walltime: <=30 min -> QOS stellar-debug (partition "all" with the
@@ -68,12 +69,12 @@ BENCH_RST_crmhd=crmhd-ncr-8pc/TIGRESS_NCR.00003.rst  # t=150, CR<->NCR coupled
 #          -mprefer-vector-width=512 is 3-6% slower (unlike Zen 5); without -ffast-math the
 #          photochemistry is 60% slower (plain -O3: 1.02, 0.67). -fno-finite-math-only
 #          keeps the NaN checks that -ffast-math would remove (cost not benchmarked yet).
-FLAGS_GCC="-O3 -std=c++11 -march=cascadelake -ffast-math -fno-finite-math-only -fopenmp-simd -flto=auto -fwhole-program -fprefetch-loop-arrays"
+FLAGS_GCC="-O3 -std=c++17 -march=cascadelake -ffast-math -fno-finite-math-only -fopenmp-simd -flto=auto -fwhole-program -fprefetch-loop-arrays"
 # fp-model=fast, not the sweep winner fast=2: fast=2 assumes no NaNs, so every NaN check in
 # the solver (std::isnan, x != x, !(x >= 0); e.g. the C2P floors, CR-FOFC, CRAverage, the
 # NCR bail-out) compiles to false, and x/x folds to 1. The cost is ~3.5% on CRMHD
 # (0.431 vs 0.416 s/cycle). Checked 2026-10-04 with a small isnan test under icpx 2024.2.
-FLAGS_ICPX="-O3 -std=c++11 -ipo -xCASCADELAKE -qopenmp-simd -fp-model=fast -Wno-tautological-constant-compare -Wno-array-bounds"
+FLAGS_ICPX="-O3 -std=c++17 -ipo -xCASCADELAKE -qopenmp-simd -fp-model=fast -Wno-tautological-constant-compare -Wno-array-bounds"
 
 load_toolchain() {
     local tc=${1:-$DEFAULT_TOOLCHAIN}

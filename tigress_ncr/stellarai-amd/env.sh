@@ -22,6 +22,7 @@
 # Compiler flags: TC_CXXFLAGS is the COMPLETE flag set (optimization, arch, LTO/IPO, math
 # mode, -std); build_tigress.sh writes it over configure.py's preset flags. The values per
 # compiler are the winners of the flag sweep in flag_variants.txt (see README.md).
+# -std=c++17 since 2026-12-17 (tigris-master made C++17 the configure default in #437).
 #
 # Notes
 # - configure.py's "icpx" preset hard-codes -xhost, which on AMD produces a binary that
@@ -63,9 +64,9 @@ BENCH_RST_crmhd=crmhd-ncr-8pc/TIGRESS_NCR.00003.rst  # t=150, CR<->NCR coupled
 # flags that remove NaN checks (bench/nan_check.cpp).
 # Re-measured with these flags and iallreduce termination (2026-10-04, MHD/CRMHD s/cycle,
 # Intel MPI): GCC 0.282/0.204 (Open MPI: 0.276/0.186), AOCC 0.307/0.215, icpx 0.325/0.260.
-FLAGS_GCC="-O3 -std=c++11 -march=znver5 -ffast-math -fno-finite-math-only -fopenmp-simd -flto=auto -fwhole-program -fprefetch-loop-arrays -mprefer-vector-width=512"
-FLAGS_AOCC="-O3 -std=c++11 -march=znver5 -ffast-math -fno-finite-math-only -fopenmp-simd -flto -fuse-ld=lld"
-FLAGS_ICPX="-O3 -std=c++11 -march=znver5 -ipo -qopenmp-simd -fp-model=fast -Wno-tautological-constant-compare -Wno-array-bounds"
+FLAGS_GCC="-O3 -std=c++17 -march=znver5 -ffast-math -fno-finite-math-only -fopenmp-simd -flto=auto -fwhole-program -fprefetch-loop-arrays -mprefer-vector-width=512"
+FLAGS_AOCC="-O3 -std=c++17 -march=znver5 -ffast-math -fno-finite-math-only -fopenmp-simd -flto -fuse-ld=lld"
+FLAGS_ICPX="-O3 -std=c++17 -march=znver5 -ipo -qopenmp-simd -fp-model=fast -Wno-tautological-constant-compare -Wno-array-bounds"
 
 load_toolchain() {
     local tc=${1:-$DEFAULT_TOOLCHAIN}

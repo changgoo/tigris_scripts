@@ -155,7 +155,8 @@ For example, on Stellar this produces `stellar/tigris_ncr_crmhd-fft-icpx.exe` an
 
 `build_tigress.sh` loads the modules with `load_toolchain` from `env.sh`, runs `configure.py`,
 then writes the toolchain's complete flags (`TC_CXXFLAGS`) into the Makefile in place of
-configure's preset flags. Check the result:
+configure's preset flags. The flags use `-std=c++17` since 2026-12-17 (the configure default
+since tigris-master #437). Check the result:
 
 ```bash
 cat stellar/tigris_ncr_crmhd-fft-icpx.buildinfo    # commit, dirty files, CXXFLAGS, modules
@@ -271,6 +272,7 @@ the simulation; check `out*.txt`/`err*.txt` in the run directory.
   flags use `-march=<arch>` there.
 - GCC 13 fails to link with `undefined reference to Accretion::rctrl`: a source bug in
   tigris (an odr-used `static constexpr` member without a definition, which C++11 requires).
+  The `-std=c++17` flags of env.sh (since 2026-12-17) avoid it: C++17 makes the member inline.
   See [stellar/README.md](stellar/README.md#gcc-13-and-accretionrctrl).
 
 ## 9. Benchmarks and new machines

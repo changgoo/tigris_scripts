@@ -84,10 +84,11 @@ BENCH_RST_crmhd=crmhd-ncr-8pc/TIGRESS_NCR.00003.rst  # t=150, CR<->NCR coupled
 # AOCC and icpx variants are 6% and 6-29% behind GCC. Winners kept: FLAGS_GCC preset,
 # FLAGS_AOCC preset, FLAGS_ICPX preset (fast2 is 6% faster but removes NaN checks).
 # CCE flags are untuned: the toolchain is rejected (see above).
-FLAGS_GCC="-O3 -std=c++11 -march=znver5 -ffast-math -fno-finite-math-only -fopenmp-simd -flto=auto -fwhole-program -fprefetch-loop-arrays"
-FLAGS_AOCC="-O3 -std=c++11 -march=znver5 -ffast-math -fno-finite-math-only -fopenmp-simd -flto -fuse-ld=lld"
-FLAGS_CCE="-O3 -std=c++11 -march=znver5 -ffast-math -fno-finite-math-only -fopenmp-simd -flto"
-FLAGS_ICPX="-O3 -std=c++11 -march=znver5 -mtune=znver5 -ipo -qopenmp-simd -fp-model=fast -Wno-tautological-constant-compare -Wno-array-bounds"
+# -std=c++17 since 2026-12-17 (tigris-master made C++17 the configure default in #437).
+FLAGS_GCC="-O3 -std=c++17 -march=znver5 -ffast-math -fno-finite-math-only -fopenmp-simd -flto=auto -fwhole-program -fprefetch-loop-arrays"
+FLAGS_AOCC="-O3 -std=c++17 -march=znver5 -ffast-math -fno-finite-math-only -fopenmp-simd -flto -fuse-ld=lld"
+FLAGS_CCE="-O3 -std=c++17 -march=znver5 -ffast-math -fno-finite-math-only -fopenmp-simd -flto"
+FLAGS_ICPX="-O3 -std=c++17 -march=znver5 -mtune=znver5 -ipo -qopenmp-simd -fp-model=fast -Wno-tautological-constant-compare -Wno-array-bounds"
 
 load_toolchain() {
     local tc=${1:-$DEFAULT_TOOLCHAIN}

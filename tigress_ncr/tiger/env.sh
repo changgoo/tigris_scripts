@@ -27,6 +27,7 @@
 #
 # Compiler flags: TC_CXXFLAGS is the COMPLETE flag set (optimization, arch, LTO/IPO, math
 # mode, -std); build_tigress.sh writes it over configure.py's preset flags.
+# -std=c++17 since 2026-12-17 (tigris-master made C++17 the configure default in #437).
 #
 # Notes
 # - 384 ranks on 112-core nodes: submit.sh requests 4 nodes x 96 ranks (16 idle cores/node).
@@ -72,8 +73,8 @@ BENCH_RST_crmhd=crmhd-ncr-8pc/TIGRESS_NCR.00003.rst  # t=150, CR<->NCR coupled
 # NaN checks: fp-model=fast=2 and plain -ffast-math assume finite math, so every NaN test in
 # the solver (C2P floors, CR-FOFC, CRAverage, the NCR bail-out) compiles to false;
 # build_tigress.sh refuses such flags (bench/nan_check.cpp).
-FLAGS_GCC="-O3 -std=c++11 -march=sapphirerapids -ffast-math -fno-finite-math-only -fopenmp-simd -flto=auto -fwhole-program -fprefetch-loop-arrays"
-FLAGS_ICPX="-O3 -std=c++11 -ipo -xSAPPHIRERAPIDS -qopenmp-simd -fp-model=fast -Wno-tautological-constant-compare -Wno-array-bounds"
+FLAGS_GCC="-O3 -std=c++17 -march=sapphirerapids -ffast-math -fno-finite-math-only -fopenmp-simd -flto=auto -fwhole-program -fprefetch-loop-arrays"
+FLAGS_ICPX="-O3 -std=c++17 -ipo -xSAPPHIRERAPIDS -qopenmp-simd -fp-model=fast -Wno-tautological-constant-compare -Wno-array-bounds"
 
 load_toolchain() {
     local tc=${1:-$DEFAULT_TOOLCHAIN}

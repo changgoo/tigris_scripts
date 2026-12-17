@@ -108,6 +108,12 @@ IDs up to 2952058 are the matrix runs. They were built with the flags in use bef
 (identical to `preset`), and were relabelled from `default` when `FLAGS_ICPX` changed.
 `default` rows of the icpx toolchains are runs of the final flags.
 
+### C++17 (2026-12-17)
+
+`FLAGS_ICPX` and `FLAGS_GCC` use `-std=c++17` instead of `-std=c++11`, the configure default
+since tigris-master #437. The flags are otherwise unchanged. First used for the `ncr-prod-2612`
+build (`tigris_ncr_{mhd,crmhd}-fft-icpx-prod2612.exe`).
+
 ### Production default: Open MPI (2026-12-08)
 
 `DEFAULT_TOOLCHAIN` is now **`icpx`** (oneAPI 2024.2 icpx + Open MPI 4.1.6, same `FLAGS_ICPX`).

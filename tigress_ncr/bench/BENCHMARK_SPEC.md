@@ -114,7 +114,7 @@ tigress_ncr/
 **Compiler flags are owned by env.sh, not by configure.py.** `CXX_PRESET` (`g++`, `clang++`,
 ...) is only used to run configure. After configure, `build_tigress.sh` replaces the
 Makefile's `CXXFLAGS` with `TC_CXXFLAGS -I$HDF5DIR/include`. `CXXFLAGS` is used for both
-compiling and linking, so LTO/IPO works. `TC_CXXFLAGS` must be complete: optimization level, `-std=c++11`,
+compiling and linking, so LTO/IPO works. `TC_CXXFLAGS` must be complete: optimization level, `-std=c++17`,
 arch, vectorization, LTO/IPO and math mode. `--cxxflags=...` overrides it for a single build
 (flag sweeps).
 
@@ -213,9 +213,9 @@ everywhere keeps the comparison fair:
 
 | family | `CXX_PRESET` | starting `FLAGS_*` |
 |---|---|---|
-| GCC | `g++` | `-O3 -std=c++11 -march=<arch> -ffast-math -fno-finite-math-only -fopenmp-simd -flto=auto -fwhole-program -fprefetch-loop-arrays` |
-| AOCC / LLVM clang | `clang++` | `-O3 -std=c++11 -march=<arch> -ffast-math -fno-finite-math-only -fopenmp-simd -flto -fuse-ld=lld` |
-| oneAPI icpx | `clang++` | `-O3 -std=c++11 -march=<arch> -ipo -qopenmp-simd -Wno-tautological-constant-compare -Wno-array-bounds` |
+| GCC | `g++` | `-O3 -std=c++17 -march=<arch> -ffast-math -fno-finite-math-only -fopenmp-simd -flto=auto -fwhole-program -fprefetch-loop-arrays` |
+| AOCC / LLVM clang | `clang++` | `-O3 -std=c++17 -march=<arch> -ffast-math -fno-finite-math-only -fopenmp-simd -flto -fuse-ld=lld` |
+| oneAPI icpx | `clang++` | `-O3 -std=c++17 -march=<arch> -ipo -qopenmp-simd -Wno-tautological-constant-compare -Wno-array-bounds` |
 | NVHPC / Cray | `clang++` (or `g++`) | the vendor's `-O3 -fast`-style set with its arch flag |
 
 Use the arch name (`znver5`, `sapphirerapids`, `icelake-server`, `neoverse-v2`, ...), never
