@@ -170,12 +170,13 @@ const FLD = { nH: { name: "n_H", label: "n<sub>H</sub>", unit: "cm⁻³" }, T: {
 const FGROUPS = [["Gas", ["nH", "T"]], ["Field", ["Bx", "By", "Bz"]], ["CRs", ["Pc", "Fc1", "Fc2", "Fc3", "sig"]]];
 const GROUPS = [["CRMHD", ["cr_mortar", "cr_orig"]], ["Pure MHD", ["mhd_mortar", "mhd_orig"]]];
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-const SER = [
+const BASE_SER = [
   { k: "cr_mortar", name: "CRMHD, mortar", color: "--s-cr", w: 2.4 },
   { k: "cr_orig", name: "CRMHD, original (remap)", color: "--s-cr", dash: "5 3", w: 1.5 },
   { k: "mhd_mortar", name: "MHD, mortar", color: "--s-mhd", w: 2.4 },
   { k: "mhd_orig", name: "MHD, original (remap)", color: "--s-mhd", dash: "5 3", w: 1.5 },
 ];
+let SER = BASE_SER;   // with the run names of the model shown (renderHistory)
 const PHYS = [
   { k: "Sgas", t: "Gas surface density", u: "Σ<sub>gas</sub>  [M☉ pc⁻²]" },
   { k: "Ssfr", t: "Star formation rate", u: "Σ<sub>SFR</sub> (10 Myr)  [M☉ kpc⁻² yr⁻¹]" },
@@ -261,12 +262,13 @@ function modelButtons(id, D) {
 function renderHistory(D) {
   modelButtons("hist-model", D);
   const M = D.models[V.m], S = D.series[V.m];
+  SER = BASE_SER.map(sr => ({ ...sr, name: (M.runs[sr.k] || {}).name || sr.name }));
   document.getElementById("hist-legend").innerHTML = SER.map(sr => `<span><i class="${sr.dash ? "dash" : ""}" style="border-color:${css(sr.color)}"></i>${sr.name}</span>`).join("");
   const ph = document.getElementById("hist-phys"), nm = document.getElementById("hist-num");
   ph.innerHTML = ""; nm.innerHTML = "";
   PHYS.forEach(sp => chart(ph, sp, S, sp.k === "Ssfr", M.t0, M.tlim));
   NUM.forEach(sp => chart(nm, sp, S, true, M.t0, M.tlim));
-  document.getElementById("hist-note").innerHTML = `Averages over each code time unit (0.978 Myr) from the history files, from t = ${M.t0}. The originals run to t = ${S.cr_orig.t.length ? Math.ceil(S.cr_orig.t[S.cr_orig.t.length - 1]) : "–"} (CRMHD) and ${S.mhd_orig.t.length ? Math.ceil(S.mhd_orig.t[S.mhd_orig.t.length - 1]) : "–"} (MHD). FOFC is a fraction of cell-stage updates: the reruns' code counts both stages of the rk2 step and is divided by 2; the originals' code (July 2026) counted only the last stage, which is shown as is. The floor counters are per cell update as written. Energies are volume integrals in code units. The reruns have no dual energy; the originals did.`;
+  document.getElementById("hist-note").innerHTML = M.note ? `Averages over each code time unit (0.978 Myr) from the history files, from t = ${M.t0}. ${M.note}` : `Averages over each code time unit (0.978 Myr) from the history files, from t = ${M.t0}. The originals run to t = ${S.cr_orig.t.length ? Math.ceil(S.cr_orig.t[S.cr_orig.t.length - 1]) : "–"} (CRMHD) and ${S.mhd_orig.t.length ? Math.ceil(S.mhd_orig.t[S.mhd_orig.t.length - 1]) : "–"} (MHD). FOFC is a fraction of cell-stage updates: the reruns' code counts both stages of the rk2 step and is divided by 2; the originals' code (July 2026) counted only the last stage, which is shown as is. The floor counters are per cell update as written. Energies are volume integrals in code units. The reruns have no dual energy; the originals did.`;
 }
 let DATA = null, V = { m: "LGR4", t: null, f: "nH" };
 try { const s = JSON.parse(localStorage.getItem("mps-view") || "{}"); if (s.m) V.m = s.m; if (s.f && FLD[s.f]) V.f = s.f; } catch (e) {}
@@ -354,13 +356,17 @@ function draw(D) {
   document.getElementById("slc-cbar").innerHTML = `<span>${FLD[V.f].label} [${FLD[V.f].unit}]</span><span><span class="ramp" style="display:block;background:linear-gradient(90deg,${f.stops.join(",")})"></span><span class="ends">${f.ends.map(e => `<span>${e}</span>`).join("")}</span></span>`;
   const have = M.avail[String(V.t)] || [], isT0 = V.t === M.t0;
   const html = [];
+  if (!M.times.length) {
+    document.getElementById("slc-rows").innerHTML = `<div class="srow"><span></span><div class="empty">No snapshots yet: slices appear every ${M.dt || D.dt} code units once the runs write them.</div></div>`;
+    return;
+  }
   if (isT0) html.push(`<div class="srow"><span></span><div><span class="badge">Restart state</span> <span class="muted" style="font-size:13px">The reruns start here; their first snapshots come at t = ${M.t0 + D.dt}.</span></div></div>`);
   for (const [g, keys] of GROUPS) {
     html.push(`<div class="srow"><div class="group">${g}</div><span></span></div>`);
     for (const k of keys) {
       const r = M.runs[k];
       if (isT0 && r.kind === "mortar") continue;
-      const mortar = r.kind === "mortar", name = mortar ? "Mortar" : "Original (remap)";
+      const mortar = r.kind === "mortar", name = r.short || (mortar ? "Mortar" : "Original (remap)");
       const lab = `<div class="lab"><i class="${mortar ? "" : "dash"}" style="border-color:${css(r.phys === "crmhd" ? "--s-cr" : "--s-mhd")}"></i>${mortar ? `<b>${name}</b>` : name}</div>`;
       const fi = r.sprite.indexOf(V.f);
       if (fi < 0) {

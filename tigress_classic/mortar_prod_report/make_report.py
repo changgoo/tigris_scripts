@@ -105,6 +105,39 @@ MODELS = {
         },
     },
 }
+# R16 again from the same t = 1150 states with branch tigress_cr_prod (tigress_classic_8pc_cr_prod.slurm):
+# the dark-matter gravity of ext_grav = force fixed (tigris PR #451; every earlier run had almost
+# none) and the cr_prod scheme (fofc_ct_predict, ct_energy_flux). Beside the R16 mortar reruns,
+# which are finished and in BACKUP: kind "orig" (their series reduced once), their FOFC counted
+# over both stages like the new runs. Same keys as the other models, so page.html draws them;
+# "short" names the slice rows.
+for _m, _t0, _tl, _box, _nc, _zc, _src, _rst in (
+        ("R16", 1150, 1650, 1024, 256 * 256 * 2048, 2048.0, {"num_dt": 5, "num0": 1},
+         "CRMHD TIGRESS.00050.rst (merged to 2048 blocks), MHD 00022"),
+        ("R8", 250, 750, 512, NCELL, 1024.0, {},
+         "CRMHD TIGRESS.00005.rst, MHD 00005")):
+    MAIN.append(f"{_m}-gfix")
+    MODELS[f"{_m}-gfix"] = {
+        "t0": _t0, "tlim": _tl, "box": _box, "ncell": _nc, "zcrop": _zc,
+        "restarts": f"the {_m} mortar reruns' states: {_rst}",
+        "note": ("Solid: the new runs (tigress_cr_prod, dark-matter gravity of ext_grav = force fixed, "
+                 "fofc_ct_predict and ct_energy_flux on). Dashed: the mortar reruns from the same "
+                 "states, which had almost no dark-matter gravity; the new runs first adjust to the "
+                 "stronger gravity (about 100-200 code time units). FOFC is a fraction of cell-stage "
+                 "updates (both stages counted, divided by 2, in both). The floor counters are per cell "
+                 "update as written. Energies are volume integrals in code units. Neither has dual energy."),
+        "runs": {},
+    }
+    for _p, _ph, _j in (("cr", "crmhd", "cr8cp"), ("mhd", "mhd", "mhd8cp")):
+        _P = "CRMHD" if _p == "cr" else "MHD"
+        MODELS[f"{_m}-gfix"]["runs"].update({
+            f"{_p}_mortar": (f"{_P}, cr_prod, DM gravity fixed", _ph, "mortar",
+                             f"{TC}/{_m}-{_ph}-8pc-crprod-t{_t0}", f"{_m}-{_j}",
+                             {**_src, "short": "cr_prod, DM gravity"}),
+            f"{_p}_orig": (f"{_P}, mortar rerun (no DM gravity)", _ph, "orig",
+                           f"{BACKUP}/{_m}-{_ph}-8pc-mortarprod-t{_t0}", None,
+                           {**_src, "stages": 2, "short": "Mortar rerun (no DM gravity)"}),
+        })
 # The LGR4 short runs t = 400 -> 500 with branch mortar-prod3 (PR 396 fofc_ct_predict, PR 397
 # ct_energy_flux), from the mortar reruns' t = 400 checkpoints, beside those reruns and the
 # original remap runs: their own report (--models LGR4cr,LGR4mhd), one tab per physics (six
@@ -561,10 +594,11 @@ def build(out, nproc=4, web=WEB, models=MAIN):
                              "runs": {k: {"name": v[0], "phys": v[1], "kind": v[2],
                                           "dir": os.path.basename(v[3]),
                                           "sprite": sprite_fields(v[1]),
+                                          "short": (v[5] if len(v) > 5 else {}).get("short"),
                                           "last": max(have[k]) if have[k] else None}
                                       for k, v in runs.items()},
                              "status": status,
-                             **{x: M[x] for x in ("dt", "label") if x in M}}
+                             **{x: M[x] for x in ("dt", "label", "note") if x in M}}
     if todo:
         print(f"rendering {len(todo)} sprites on {nproc} processes")
         with Pool(nproc) as pool:
