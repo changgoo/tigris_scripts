@@ -75,7 +75,10 @@ def backup(d, dry, stage):
     for root, _, files in os.walk(d):
         for f in files:
             p = os.path.join(root, f)
-            st = os.lstat(p)
+            try:
+                st = os.lstat(p)
+            except FileNotFoundError:           # transient files (e.g. *.lock) vanish mid-walk
+                continue
             if not (old(st) or st.st_size < SMALL) or same(p, f"{dst}/{os.path.relpath(p, d)}"):
                 continue
             if f.endswith(".rst") != (stage == "rst"):

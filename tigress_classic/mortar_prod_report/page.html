@@ -118,6 +118,8 @@ select { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var
 @media (max-width: 640px) { .srow { grid-template-columns: minmax(0, 1fr); gap: 4px; } .heads { font-size: 10.5px; } }
 :focus-visible { outline: 2px solid var(--s-mortar); outline-offset: 2px; }
 .err { color: var(--bad); }
+.stfig { background: #fff; border-radius: 4px; padding: 6px; border: 1px solid var(--rule); }
+.stfig img { width: 100%; height: auto; display: block; }
 </style>
 
 <div class="wrap">
@@ -145,6 +147,12 @@ select { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var
     <h3 class="sub">Numerical health</h3>
     <div class="grid" id="hist-num"></div>
     <p class="note" id="hist-note"></p>
+  </section>
+
+  <section aria-labelledby="h-st">
+    <h2 id="h-st">Warm and cold mass flux, space-time</h2>
+    <div class="controls"><span class="seg model" role="group" aria-label="Model" id="st-model"></span></div>
+    <div id="st-body"></div>
   </section>
 
   <section aria-labelledby="h-slc">
@@ -259,8 +267,21 @@ function modelButtons(id, D) {
   mg.innerHTML = Object.entries(D.models).map(([m, M]) => `<button type="button" data-m="${m}" aria-pressed="${m === V.m}">${m}<small>t₀ = ${M.t0}</small></button>`).join("");
   mg.querySelectorAll("button").forEach(b => b.onclick = () => { V.m = b.dataset.m; V.t = null; save(); renderHistory(D); renderControls(D); });
 }
+function renderSpacetime(D) {
+  modelButtons("st-model", D);
+  const M = D.models[V.m], st = M.spacetime, body = document.getElementById("st-body");
+  const withSt = Object.keys(D.models).filter(m => D.models[m].spacetime);
+  if (!st) {
+    body.innerHTML = `<p class="note">Drawn for ${withSt.join(" and ") || "no model yet"}: pick one above.</p>`;
+    return;
+  }
+  const runs = Object.entries(st.t).map(([k, t]) => `${M.runs[k].name} to t = ${t}`).join("; ");
+  body.innerHTML = `<div class="stfig"><img src="${st.file}?v=${st.sig}" alt="Space-time diagrams of the horizontally averaged warm and cold mass flux of ${V.m}, outflow (top) and inflow (bottom), one column per run"></div>
+    <p class="note">Horizontally averaged mass flux of warm and cold gas (CNM + UNM + WNM, T &lt; 2×10<sup>4</sup> K) from the zprof outputs every code time unit, against time and height. Top: outflow (v<sub>z</sub> &gt; 0 above the midplane, v<sub>z</sub> &lt; 0 below); bottom: inflow. White inside a panel: no warm or cold gas moving that way; grey: not run yet. Drawn with TIGRESS-CR's plot_massflux_tz. Zprof so far: ${runs}.</p>`;
+}
 function renderHistory(D) {
   modelButtons("hist-model", D);
+  renderSpacetime(D);
   const M = D.models[V.m], S = D.series[V.m];
   SER = BASE_SER.map(sr => ({ ...sr, name: (M.runs[sr.k] || {}).name || sr.name }));
   document.getElementById("hist-legend").innerHTML = SER.map(sr => `<span><i class="${sr.dash ? "dash" : ""}" style="border-color:${css(sr.color)}"></i>${sr.name}</span>`).join("");

@@ -120,6 +120,7 @@ for _m, _t0, _tl, _box, _nc, _zc, _src, _rst in (
     MODELS[f"{_m}-gfix"] = {
         "t0": _t0, "tlim": _tl, "box": _box, "ncell": _nc, "zcrop": _zc,
         "restarts": f"the {_m} mortar reruns' states: {_rst}",
+        "spacetime": True,     # warm+cold mass-flux space-time figure (spacetime.py)
         "note": ("Solid: the new runs (tigress_cr_prod, dark-matter gravity of ext_grav = force fixed, "
                  "fofc_ct_predict and ct_energy_flux on). Dashed: the mortar reruns from the same "
                  "states, which had almost no dark-matter gravity; the new runs first adjust to the "
@@ -660,11 +661,28 @@ def build(out, nproc=4, web=WEB, models=MAIN):
         else:
             ends = [f"{lo:g}".replace("-", "−"), "0", f"+{hi:g}"]
         fields[fld] = {"lo": lo, "hi": hi, "log": log, "stops": stops, "ends": ends}
+    import spacetime
+    os.makedirs(f"{out}/spacetime", exist_ok=True)
+    for m, D in data["models"].items():
+        M = MODELS[m]
+        if not M.get("spacetime"):
+            continue
+        done = lambda k: M["runs"][k][2] != "mortar" or (D["runs"][k]["last"] or 0) >= M["tlim"]
+        try:
+            st = spacetime.make(m, M, run_dir, CACHE, nproc, done)
+        except Exception as e:      # never lose the rest of the report over it
+            print(f"spacetime {m} failed: {e!r}")
+            st = None
+        if st:
+            shutil.copy2(f"{CACHE}/{st['file']}", f"{out}/{st['file']}")
+            D["spacetime"] = st
     data.update({"fields": fields, "symlog_f0": slices.SYMLOG_F0, "zcrop": slices.ZCROP,
                  "title": title(models), "series": series(models), "movies": sync_movies(web, models)})
     json.dump(data, open(f"{out}/data.json", "w"), separators=(",", ":"))
     published = load_published()
     pend = [f"slices/{nm}" for nm in names if published.get(nm) != sigs[nm]]
+    pend += [D["spacetime"]["file"] for D in data["models"].values()
+             if "spacetime" in D and published.get(D["spacetime"]["file"]) != D["spacetime"]["sig"]]
     json.dump(pend, open(f"{out}/pending.json", "w"))
     print(f"{len(names)} atlases in the index, {len(pend)} new or changed since the last publish")
     for m, D in data["models"].items():
@@ -684,6 +702,12 @@ def sync_web(out, names, web):
             os.chmod(dst, 0o644)
             new += 1
     D = json.load(open(f"{out}/data.json"))
+    os.makedirs(f"{web}/spacetime", mode=0o755, exist_ok=True)
+    for M in D["models"].values():       # before data.json, like the atlases
+        if "spacetime" in M:
+            dst = f"{web}/{M['spacetime']['file']}"
+            shutil.copy2(f"{out}/{M['spacetime']['file']}", dst)
+            os.chmod(dst, 0o644)
     page = page_html(D["title"], page_file(list(D["models"])))
     doc = ('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
@@ -734,7 +758,10 @@ def mark_published(out):
     D = json.load(open(f"{out}/data.json"))
     sigs = {f"{m}_{int(n):04d}.webp": s for m, M in D["models"].items() for n, s in M["atlas"].items()}
     published = load_published()
-    published.update({os.path.basename(p): sigs[os.path.basename(p)] for p in pend})
+    sigs.update({M["spacetime"]["file"]: M["spacetime"]["sig"] for M in D["models"].values()
+                 if "spacetime" in M})   # spacetime/<m>.webp, keyed by its path
+    published.update({(p if p.startswith("spacetime/") else os.path.basename(p)):
+                      sigs[p if p.startswith("spacetime/") else os.path.basename(p)] for p in pend})
     json.dump(published, open(PUBLISHED, "w"), indent=0)
     json.dump([], open(f"{out}/pending.json", "w"))
     print(f"marked {len(pend)} files published")
