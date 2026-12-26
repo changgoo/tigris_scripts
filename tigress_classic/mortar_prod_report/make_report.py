@@ -94,7 +94,7 @@ MODELS = {
                           f"{TC}/R16-crmhd-8pc-mortarprod-t1150", "R16-cr8prod", {"num_dt": 5, "num0": 1}),
             # no prim dumps: restart files every 5
             "cr_orig": ("CRMHD, original (remap)", "crmhd", "orig",
-                        "/tigress/changgoo/nasa_athena/crmhd_duale-8pc-R16_tall-rst", None,
+                        f"{PRJ}/crmhd_duale-8pc-R16_tall-rst", None,
                         {"num_dt": 0, "rst": True}),
             "mhd_mortar": ("MHD, mortar", "mhd", "mortar",
                            f"{TC}/R16-mhd-8pc-mortarprod-t1150", "R16-mhd8prod", {"num_dt": 5, "num0": 1}),
